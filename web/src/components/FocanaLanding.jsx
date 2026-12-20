@@ -1855,7 +1855,7 @@ export default function FocanaLanding() {
 
   const openCheckout = (location, plan = "monthly") => {
     const normalizedPlan = CHECKOUT_URLS[plan] ? plan : "monthly";
-    const checkoutUrl = CHECKOUT_URLS[normalizedPlan];
+    const checkoutUrl = window.focanaChatGPTCheckoutUrl?.(CHECKOUT_URLS[normalizedPlan]) || CHECKOUT_URLS[normalizedPlan];
 
     const redirectToPaidDownload = (email, orderId, purchasePlan) => {
       try {

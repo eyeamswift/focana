@@ -48,7 +48,7 @@ const webPageSchema = {
             permission, and your preferred name attribution.
           </li>
           <li>Purchase and fulfillment information sent through Lemon Squeezy when you buy Focana.</li>
-          <li>Basic analytics and page interaction data through Vercel Analytics, Vercel Speed Insights, PostHog, and Google Tag Manager.</li>
+          <li>Basic analytics and page interaction data through Vercel Analytics, Vercel Speed Insights, PostHog, and Google Tag Manager. When you arrive from a ChatGPT ad, we use the ad's click reference to measure related downloads, checkout clicks, and purchases.</li>
         </ul>
       </article>
 
@@ -73,7 +73,7 @@ const webPageSchema = {
           We use Supabase to store submitted form data and operational records, Loops for email
           marketing and contact creation, Lemon Squeezy for checkout and purchase webhooks, and
           Vercel plus PostHog for site analytics and performance monitoring, and Google Tag Manager
-          for advertising measurement.
+          and the OpenAI Conversions API for advertising measurement.
         </p>
         <p>
           These providers may process information on our behalf to help us run the site, fulfill
@@ -86,6 +86,8 @@ const webPageSchema = {
         <p>
           The site may use browser storage for limited UX needs such as remembering submitted email
           capture state, reducing repeated modals, or preserving short-lived survey flow context.
+          For ChatGPT Ads measurement, the site may also retain an ad click reference for up to
+          30 days and associate it with related website actions and checkout purchases.
         </p>
       </article>
 

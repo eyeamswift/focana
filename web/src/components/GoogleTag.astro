@@ -19,6 +19,68 @@
     if (hasPrivateContext(new URL(window.location.href))) return;
     if (document.referrer && hasPrivateContext(new URL(document.referrer))) return;
 
+    // Only retain the opaque click reference for ChatGPT Ads measurement.
+    const chatGPTClickKey = 'focana_chatgpt_ads_click';
+    const clickLifetime = 30 * 24 * 60 * 60 * 1000;
+    const validClickReference = (value) =>
+      typeof value === 'string' && /^[A-Za-z0-9._~+/=:-]{1,2048}$/.test(value);
+    const measurementAllowed = () =>
+      navigator.globalPrivacyControl !== true && navigator.doNotTrack !== '1';
+    let clickContext = null;
+    try {
+      if (!measurementAllowed()) {
+        window.localStorage.removeItem(chatGPTClickKey);
+      } else {
+        const clickRefs = new URL(window.location.href).searchParams.getAll('oppref');
+        if (clickRefs.length === 1 && validClickReference(clickRefs[0])) {
+          clickContext = { oppref: clickRefs[0], expires: Date.now() + clickLifetime };
+          window.localStorage.setItem(chatGPTClickKey, JSON.stringify(clickContext));
+        } else if (clickRefs.length === 0) {
+          const saved = JSON.parse(window.localStorage.getItem(chatGPTClickKey) || 'null');
+          if (validClickReference(saved?.oppref) && saved.expires > Date.now()) {
+            clickContext = saved;
+          } else {
+            window.localStorage.removeItem(chatGPTClickKey);
+          }
+        }
+      }
+    } catch {}
+
+    function getChatGPTClickReference() {
+      if (!measurementAllowed() || !clickContext || clickContext.expires <= Date.now()) return null;
+      return clickContext.oppref;
+    }
+
+    function trackChatGPTConversion(action) {
+      const oppref = getChatGPTClickReference();
+      if (!oppref) return;
+      try {
+        void fetch('/api/chatgpt-ads-conversion', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action, oppref }),
+          keepalive: true,
+        }).catch(() => {});
+      } catch {}
+    }
+
+    window.focanaChatGPTCheckoutUrl = function (checkoutUrl) {
+      const oppref = getChatGPTClickReference();
+      if (!oppref) return checkoutUrl;
+      try {
+        const url = new URL(checkoutUrl);
+        if (url.origin === 'https://focana.lemonsqueezy.com') {
+          url.searchParams.set('checkout[custom][focana_ad_oppref]', oppref);
+          return url.toString();
+        }
+      } catch {}
+      return checkoutUrl;
+    };
+
+    if (new URL(window.location.href).searchParams.has('oppref')) {
+      trackChatGPTConversion('pageView');
+    }
+
     window.dataLayer = window.dataLayer || [];
     window.gtag = function () { window.dataLayer.push(arguments); };
     window.gtag('js', new Date());
@@ -44,6 +106,10 @@
       if (!destination) {
         onComplete?.();
         return;
+      }
+
+      if (action === 'trialCta' || action === 'trialDownload' || action === 'monthlyCta' || action === 'lifetimeCta') {
+        trackChatGPTConversion(action);
       }
 
       const parameters = { send_to: destination };

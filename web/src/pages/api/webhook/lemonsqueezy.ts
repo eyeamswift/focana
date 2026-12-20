@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { buildPaidConversion, sendChatGPTAdsConversion } from '../../../lib/chatgptAdsConversions';
 import {
   claimFriendsAndFamilyInvite,
   createSupabaseFriendsAndFamilyInviteStore,
@@ -318,6 +319,12 @@ export const POST: APIRoute = async ({ request }) => {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
     });
+  }
+
+  const adsConversion = buildPaidConversion(payload);
+  if (adsConversion) {
+    const result = await sendChatGPTAdsConversion(adsConversion);
+    if (!result.ok) console.warn('[chatgpt-ads] Purchase conversion failed', result.status);
   }
 
   const orderId = String(payload.data?.id);
