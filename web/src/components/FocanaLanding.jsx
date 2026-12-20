@@ -2022,7 +2022,6 @@ export default function FocanaLanding() {
         }
         .hero-headline-stack span {
           display: block;
-          white-space: nowrap;
         }
         .hero-headline-stanza-start {
           margin-top: 0.42em;
@@ -3134,11 +3133,10 @@ export default function FocanaLanding() {
               flexDirection: "column",
               justifyContent: "center",
             }}>
-              <h1 className="hero-headline-stack" aria-label="Smart to-do list. Always on top. Accountability Partner. Built to keep you on task.">
-                <span>Smart to-do list.</span>
-                <span className="hero-headline-highlight">Always on top.</span>
-                <span className="hero-headline-stanza-start">Accountability Partner</span>
-                <span className="hero-headline-accent">Built to keep you on task.</span>
+              <h1 className="hero-headline-stack" aria-label="The always-on-top accountability partner, built to keep you on task.">
+                <span className="hero-headline-highlight">The always-on-top</span>{" "}
+                <span>accountability partner,</span>{" "}
+                <span className="hero-headline-stanza-start hero-headline-accent">built to keep you on task.</span>
               </h1>
 
               <div style={{
