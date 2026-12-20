@@ -194,6 +194,49 @@ function isDesktopExitIntentCandidate() {
   return window.matchMedia?.("(hover: hover) and (pointer: fine)").matches ?? false;
 }
 
+function HeroVideo() {
+  const videoRef = useRef(null);
+  const [playing, setPlaying] = useState(false);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    video.play().catch(() => {});
+  }, []);
+
+  const togglePlayback = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) video.play().catch(() => {});
+    else video.pause();
+  };
+
+  return (
+    <div className="hero-video-frame">
+      <video
+        ref={videoRef}
+        src="/videos/Hero-GIF.mp4"
+        muted
+        loop
+        playsInline
+        preload="auto"
+        aria-label="Focana keeps your task and timer visible while you switch between apps."
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        style={{ width: "100%", height: "100%", display: "block", objectFit: "cover" }}
+      />
+      <button
+        type="button"
+        className={`hero-video-toggle ${playing ? "is-playing" : ""}`}
+        onClick={togglePlayback}
+        aria-label={playing ? "Pause demo" : "Play demo"}
+      >
+        <span aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
 // Video component supporting an interactive hero mode and ambient in-view playback.
 function FeatureVideo({ src, poster, ariaLabel, preload = "metadata", behavior = "ambient", scrollOnPlay = false }) {
   const wrapperRef = useRef(null);
@@ -1980,10 +2023,10 @@ export default function FocanaLanding() {
           white-space: nowrap;
         }
         .hero-secondary-btn {
-          background: ${COLORS.goldenGlow};
+          background: transparent;
           color: ${COLORS.warmBrown};
-          border: none;
-          padding: 18px 30px;
+          border: 1.5px solid ${COLORS.coffeeBrown}99;
+          padding: 16px 28px;
           font-size: 18px;
           font-weight: 700;
           font-family: 'Outfit', sans-serif;
@@ -1997,9 +2040,8 @@ export default function FocanaLanding() {
           text-decoration: none;
         }
         .hero-secondary-btn:hover {
-          background: ${COLORS.sunshineYellow};
-          transform: translateY(-2px);
-          box-shadow: 0 8px 30px rgba(245, 158, 11, 0.28);
+          background: ${COLORS.creamYellow};
+          border-color: ${COLORS.deepAmber};
         }
         .hero-section {
           padding-bottom: clamp(58px, 5vw, 92px) !important;
@@ -2025,7 +2067,7 @@ export default function FocanaLanding() {
           line-height: 1.1;
           letter-spacing: 0;
           color: ${COLORS.warmBrown};
-          margin: 0 0 32px;
+          margin: 0 0 18px;
           text-align: left;
         }
         .hero-headline-stack span {
@@ -2039,6 +2081,13 @@ export default function FocanaLanding() {
         }
         .hero-headline-accent {
           color: ${COLORS.logoRust};
+        }
+        .hero-description {
+          max-width: 620px;
+          font-size: clamp(17px, 1.5vw, 20px);
+          line-height: 1.55;
+          color: ${COLORS.coffeeBrown};
+          margin: 0 0 24px;
         }
         .hero-actions {
           display: flex;
@@ -2054,6 +2103,7 @@ export default function FocanaLanding() {
           text-align: left;
         }
         .hero-video-frame {
+          position: relative;
           flex: 1 1 0;
           min-width: 300px;
           aspect-ratio: 4 / 3;
@@ -2063,6 +2113,41 @@ export default function FocanaLanding() {
           border: 1px solid rgba(92, 64, 51, 0.14);
           box-shadow: 0 22px 54px rgba(92, 64, 51, 0.16);
           background: ${COLORS.warmBrown};
+        }
+        .hero-video-toggle {
+          position: absolute;
+          right: 12px;
+          bottom: 12px;
+          width: 40px;
+          height: 40px;
+          display: grid;
+          place-items: center;
+          border: 1px solid ${COLORS.beigeBorder};
+          border-radius: 50%;
+          background: ${COLORS.softCream};
+          color: ${COLORS.warmBrown};
+          box-shadow: 0 4px 14px rgba(92, 64, 51, 0.2);
+          cursor: pointer;
+        }
+        .hero-video-toggle span {
+          display: block;
+          width: 0;
+          height: 0;
+          border-top: 7px solid transparent;
+          border-bottom: 7px solid transparent;
+          border-left: 11px solid currentColor;
+          margin-left: 2px;
+        }
+        .hero-video-toggle.is-playing span {
+          width: 11px;
+          height: 14px;
+          border: 0;
+          border-left: 3px solid currentColor;
+          border-right: 3px solid currentColor;
+          margin-left: 0;
+        }
+        .hero-video-toggle:hover {
+          background: ${COLORS.creamYellow};
         }
         .recognition-section {
           background: linear-gradient(180deg, ${COLORS.softCream} 0%, ${COLORS.warmVanilla} 58%, #FFFFFF 100%);
@@ -2657,11 +2742,15 @@ export default function FocanaLanding() {
           .hero-headline-stack {
             font-size: clamp(32px, 5.35vw, 48px);
             text-align: center;
-            margin-bottom: 26px;
+            margin-bottom: 18px;
           }
           .hero-headline-highlight {
             margin-left: auto;
             margin-right: auto;
+          }
+          .hero-description {
+            text-align: center;
+            margin: 0 auto 24px;
           }
           .hero-actions {
             align-items: center;
@@ -2695,6 +2784,9 @@ export default function FocanaLanding() {
           .hero-headline-stack {
             font-size: clamp(23px, 6.45vw, 38px);
           }
+          .hero-description {
+            font-size: 16px;
+          }
           .hero-cta-row {
             gap: 10px !important;
           }
@@ -2706,6 +2798,11 @@ export default function FocanaLanding() {
             padding-right: 10px !important;
             font-size: 14px !important;
             text-align: center !important;
+            white-space: normal;
+            min-height: 54px;
+          }
+          .hero-cta-arrow {
+            display: none;
           }
           .brain-state-grid {
             grid-template-columns: 1fr !important;
@@ -3001,7 +3098,7 @@ export default function FocanaLanding() {
             <a href="#pricing" className="nav-link" style={{ color: COLORS.coffeeBrown, textDecoration: "none", fontSize: "15px", fontWeight: 500, transition: "color 0.2s ease" }}>Pricing</a>
             <a href="/blog/" className="nav-link" style={{ color: COLORS.coffeeBrown, textDecoration: "none", fontSize: "15px", fontWeight: 500, transition: "color 0.2s ease" }}>Resources</a>
             <a href="#faq" className="nav-link" style={{ color: COLORS.coffeeBrown, textDecoration: "none", fontSize: "15px", fontWeight: 500, transition: "color 0.2s ease" }}>FAQ</a>
-            <button onClick={() => openPricingSection("nav")} className="cta-btn" style={{ padding: "10px 24px", fontSize: "14px", animation: "none" }}>Download for free</button>
+            <button onClick={() => openTrialDownload("nav")} className="cta-btn" style={{ padding: "10px 24px", fontSize: "14px", animation: "none" }}>Download for free</button>
           </div>
           <button
             className="hamburger-btn"
@@ -3128,7 +3225,7 @@ export default function FocanaLanding() {
           <a href="#pricing" onClick={() => setMobileMenuOpen(false)} style={{ color: COLORS.coffeeBrown, textDecoration: "none", fontSize: "16px", fontWeight: 500, padding: "8px 0" }}>Pricing</a>
           <a href="/blog/" onClick={() => setMobileMenuOpen(false)} style={{ color: COLORS.coffeeBrown, textDecoration: "none", fontSize: "16px", fontWeight: 500, padding: "8px 0" }}>Resources</a>
           <a href="#faq" onClick={() => setMobileMenuOpen(false)} style={{ color: COLORS.coffeeBrown, textDecoration: "none", fontSize: "16px", fontWeight: 500, padding: "8px 0" }}>FAQ</a>
-          <button onClick={() => { setMobileMenuOpen(false); openPricingSection("mobile_nav"); }} className="cta-btn" style={{ padding: "14px 24px", fontSize: "16px", animation: "none", justifyContent: "center" }}>Download for free</button>
+          <button onClick={() => { setMobileMenuOpen(false); openTrialDownload("mobile_nav"); }} className="cta-btn" style={{ padding: "14px 24px", fontSize: "16px", animation: "none", justifyContent: "center" }}>Download for free</button>
         </div>
       )}
 
@@ -3158,31 +3255,26 @@ export default function FocanaLanding() {
                 <span className="hero-headline-accent">built to keep you on task.</span>
               </h1>
 
+              <p className="hero-description">
+                A Mac focus app for ADHD and busy brains. Keep your task visible and get gentle check-ins while you work.
+              </p>
+
               <div className="hero-actions">
                 <div className="hero-cta-row">
+                  <button onClick={() => openTrialDownload("hero")} className="cta-btn" style={{ fontSize: "18px", padding: "18px 28px", justifyContent: "center" }}>
+                    Download free trial <span className="hero-cta-arrow" aria-hidden="true">→</span>
+                  </button>
                   <a href="#feature-get-started" className="hero-secondary-btn">
                     See How it Works
                   </a>
-                  <button onClick={() => openPricingSection("hero")} className="cta-btn" style={{ fontSize: "18px", padding: "18px 28px", justifyContent: "center" }}>
-                    Download for free
-                  </button>
                 </div>
                 <p className="hero-proof-line">
-                  No card required · macOS · full access
+                  7 days free · No card required · Full access
                 </p>
               </div>
             </div>
 
-            <div className="hero-video-frame">
-              <video
-                src="/videos/Hero-GIF.mp4"
-                autoPlay
-                loop
-                muted
-                playsInline
-                style={{ width: "100%", height: "100%", display: "block", objectFit: "cover" }}
-              />
-            </div>
+            <HeroVideo />
           </div>
 
         </div>
