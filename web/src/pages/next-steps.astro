@@ -192,6 +192,7 @@ const x64DownloadUrl = x64DirectDownloadUrl ? "/api/download?arch=x64" : "";
         var customerEmail = urlParams.get('email') || '';
         var orderId = urlParams.get('order_id') || '';
         var selectedChip = urlParams.get('chip') || '';
+        var purchasePlan = '';
         var pendingSurveyKey = 'focana_pending_survey';
 
         var armBtn = document.getElementById('arm-btn');
@@ -209,6 +210,7 @@ const x64DownloadUrl = x64DirectDownloadUrl ? "/api/download?arch=x64" : "";
             if (!customerEmail && parsedContext.email) customerEmail = parsedContext.email;
             if (!orderId && parsedContext.orderId) orderId = parsedContext.orderId;
             if (!selectedChip && parsedContext.chip) selectedChip = parsedContext.chip;
+            if (parsedContext.plan === 'monthly' || parsedContext.plan === 'lifetime') purchasePlan = parsedContext.plan;
           } catch (err) {
             console.error('Failed to read stored purchase context:', err);
           }
@@ -234,7 +236,8 @@ const x64DownloadUrl = x64DirectDownloadUrl ? "/api/download?arch=x64" : "";
             var nextContext = {
               email: customerEmail || parsed.email || '',
               orderId: orderId || parsed.orderId || '',
-              chip: chip || selectedChip || parsed.chip || ''
+              chip: chip || selectedChip || parsed.chip || '',
+              plan: purchasePlan || parsed.plan || ''
             };
             selectedChip = nextContext.chip;
             window.sessionStorage.setItem('focana_purchase_context', JSON.stringify(nextContext));
@@ -329,8 +332,12 @@ const x64DownloadUrl = x64DirectDownloadUrl ? "/api/download?arch=x64" : "";
           phCapture('next_steps_download_clicked', {
             email: customerEmail,
             order_id: orderId,
-            chip: chip
+            chip: chip,
+            plan: purchasePlan || (customerEmail || orderId ? 'paid' : 'trial')
           });
+          if (!customerEmail && !orderId && !purchasePlan) {
+            window.focanaTrackAdsConversion?.('trialDownload');
+          }
         }
 
         readStoredContext();
@@ -341,6 +348,7 @@ const x64DownloadUrl = x64DirectDownloadUrl ? "/api/download?arch=x64" : "";
         phCapture('next_steps_page_viewed', {
           email: customerEmail,
           order_id: orderId,
+          plan: purchasePlan || (customerEmail || orderId ? 'paid' : 'trial'),
           chip: selectedChip || 'unknown'
         });
 

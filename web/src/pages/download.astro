@@ -237,6 +237,7 @@ const fallbackSiteOrigin = SITE_ORIGIN;
         var urlParams = new URLSearchParams(window.location.search);
         var customerEmail = urlParams.get('email') || '';
         var orderId = urlParams.get('order_id') || '';
+        var purchasePlan = '';
 
         var armBtn = document.getElementById('arm-btn');
         var intelBtn = document.getElementById('intel-btn');
@@ -252,6 +253,7 @@ const fallbackSiteOrigin = SITE_ORIGIN;
             var parsedContext = JSON.parse(storedContext);
             if (!customerEmail && parsedContext.email) customerEmail = parsedContext.email;
             if (!orderId && parsedContext.orderId) orderId = parsedContext.orderId;
+            if (parsedContext.plan === 'monthly' || parsedContext.plan === 'lifetime') purchasePlan = parsedContext.plan;
           } catch (err) {
             console.error('Failed to read stored purchase context:', err);
           }
@@ -264,7 +266,8 @@ const fallbackSiteOrigin = SITE_ORIGIN;
             var nextContext = {
               email: customerEmail || parsed.email || '',
               orderId: orderId || parsed.orderId || '',
-              chip: chip || parsed.chip || ''
+              chip: chip || parsed.chip || '',
+              plan: purchasePlan || parsed.plan || ''
             };
             window.sessionStorage.setItem('focana_purchase_context', JSON.stringify(nextContext));
           } catch (err) {
@@ -315,10 +318,17 @@ const fallbackSiteOrigin = SITE_ORIGIN;
           phCapture('dmg_downloaded', {
             chip: chip,
             email: customerEmail,
-            order_id: orderId
+            order_id: orderId,
+            plan: purchasePlan || (customerEmail || orderId ? 'paid' : 'trial')
           });
 
-          redirectToNextSteps(chip);
+          if (!customerEmail && !orderId && !purchasePlan && window.focanaTrackAdsConversion) {
+            window.focanaTrackAdsConversion('trialDownload', null, function () {
+              redirectToNextSteps(chip);
+            });
+          } else {
+            redirectToNextSteps(chip);
+          }
         }
 
         readStoredContext();
@@ -329,6 +339,7 @@ const fallbackSiteOrigin = SITE_ORIGIN;
         phCapture('download_page_viewed', {
           email: customerEmail,
           order_id: orderId,
+          plan: purchasePlan || (customerEmail || orderId ? 'paid' : 'trial'),
           chip_detected: isArm === true ? 'apple_silicon' : isArm === false ? 'intel' : 'unknown'
         });
 

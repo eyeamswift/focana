@@ -165,7 +165,7 @@ function persistSubmittedEmailLocally(email) {
 function getCheckoutSuccessContext(event) {
   const payload = event?.data || {};
   const nestedOrder = payload.order || {};
-  const attributes = payload.attributes || nestedOrder.attributes || {};
+  const attributes = payload.attributes || nestedOrder.attributes || (payload.order ? nestedOrder : payload);
 
   const email =
     payload.user_email ||
@@ -180,9 +180,19 @@ function getCheckoutSuccessContext(event) {
     nestedOrder.order_id ||
     "";
 
+  const variantId = attributes.first_order_item?.variant_id ?? attributes.variant_id;
+  const totalUsd = attributes.total_usd;
+  const taxUsd = attributes.tax_usd;
+  const paidValue = Number.isFinite(totalUsd)
+    ? Math.max(0, totalUsd - (Number.isFinite(taxUsd) ? taxUsd : 0)) / 100
+    : 0;
+
   return {
     email: email ? String(email).trim() : "",
     orderId: orderId ? String(orderId).trim() : "",
+    variantId: variantId == null ? "" : String(variantId),
+    paidValue,
+    paid: !attributes.status || attributes.status === "paid",
   };
 }
 
@@ -1537,6 +1547,7 @@ const CHECKOUT_URLS = {
   monthly: import.meta.env.PUBLIC_LEMONSQUEEZY_MONTHLY_CHECKOUT_URL || "https://focana.lemonsqueezy.com/checkout/buy/44ce5109-e534-4421-9665-34c166169b18?enabled=1442573",
   lifetime: import.meta.env.PUBLIC_LEMONSQUEEZY_LIFETIME_CHECKOUT_URL || "https://focana.lemonsqueezy.com/checkout/buy/4a2aae5f-06fd-4645-a774-c562c4d4d9fe?enabled=1611321",
 };
+const PURCHASE_PLAN_BY_VARIANT = { "1442573": "monthly", "1611321": "lifetime" };
 
 export default function FocanaLanding() {
   const [scrollY, setScrollY] = useState(0);
@@ -1555,6 +1566,8 @@ export default function FocanaLanding() {
   const exitIntentMouseRef = useRef({ y: null, time: 0, velocity: 0 });
   const newsletterShownRef = useRef(false);
   const checkoutReadyPromiseRef = useRef(null);
+  const checkoutPlanRef = useRef(null);
+  const completedOrdersRef = useRef(new Set());
 
   useEffect(() => {
     let rafId = 0;
@@ -1815,7 +1828,12 @@ export default function FocanaLanding() {
     try {
       window.sessionStorage.setItem(EXIT_INTENT_DISABLED_KEY, String(Date.now()));
     } catch {}
-    window.location.assign(DOWNLOAD_URL);
+    const navigate = () => window.location.assign(DOWNLOAD_URL);
+    if (window.focanaTrackAdsConversion) {
+      window.focanaTrackAdsConversion("trialCta", null, navigate);
+    } else {
+      navigate();
+    }
   };
 
   const openPricingSection = (location) => {
@@ -1839,11 +1857,11 @@ export default function FocanaLanding() {
     const normalizedPlan = CHECKOUT_URLS[plan] ? plan : "monthly";
     const checkoutUrl = CHECKOUT_URLS[normalizedPlan];
 
-    const redirectToPaidDownload = (email, orderId) => {
+    const redirectToPaidDownload = (email, orderId, purchasePlan) => {
       try {
         window.sessionStorage.setItem(
           "focana_purchase_context",
-          JSON.stringify({ email, orderId })
+          JSON.stringify({ email, orderId, plan: purchasePlan })
         );
       } catch {}
 
@@ -1861,8 +1879,22 @@ export default function FocanaLanding() {
         eventHandler: (event) => {
           if (event.event !== "Checkout.Success") return;
 
-          const { email, orderId } = getCheckoutSuccessContext(event);
-          redirectToPaidDownload(email, orderId);
+          const { email, orderId, variantId, paidValue, paid } = getCheckoutSuccessContext(event);
+          const purchasePlan = variantId ? PURCHASE_PLAN_BY_VARIANT[variantId] : checkoutPlanRef.current;
+          const navigate = () => redirectToPaidDownload(email, orderId, purchasePlan || "paid");
+          if (orderId && completedOrdersRef.current.has(orderId)) return;
+          if (orderId) completedOrdersRef.current.add(orderId);
+
+          if (paid && purchasePlan && window.focanaTrackAdsConversion) {
+            const transactionId = /^[a-zA-Z0-9_-]+$/.test(orderId) ? `lemon-${orderId}` : undefined;
+            window.focanaTrackAdsConversion(`${purchasePlan}Purchase`, {
+              value: paidValue,
+              currency: "USD",
+              transactionId,
+            }, navigate);
+          } else {
+            navigate();
+          }
         },
       });
     };
@@ -1919,6 +1951,7 @@ export default function FocanaLanding() {
     };
 
     phCapture("cta_clicked", { location, target: "checkout", plan: normalizedPlan });
+    window.focanaTrackAdsConversion?.(`${normalizedPlan}Cta`);
     try {
       window.sessionStorage.setItem(EXIT_INTENT_DISABLED_KEY, String(Date.now()));
     } catch {}
@@ -1937,6 +1970,7 @@ export default function FocanaLanding() {
     waitForCheckoutOverlay()
       .then((lemon) => {
         setCheckoutRedirecting(false);
+        checkoutPlanRef.current = normalizedPlan;
         lemon.Url.Open(checkoutUrl);
       })
       .catch((error) => {

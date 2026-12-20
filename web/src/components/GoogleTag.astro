@@ -22,10 +22,53 @@
     window.dataLayer = window.dataLayer || [];
     window.gtag = function () { window.dataLayer.push(arguments); };
     window.gtag('js', new Date());
+    window.gtag('set', 'allow_ad_personalization_signals', false);
+    window.gtag('config', 'GTM-NRZB94S4');
 
     const script = document.createElement('script');
     script.async = true;
-    script.src = 'https://www.googletagmanager.com/gtm.js?id=GTM-NRZB94S4';
+    script.src = 'https://www.googletagmanager.com/gtag/js?id=GTM-NRZB94S4';
     document.head.appendChild(script);
+
+    const destinations = {
+      trialCta: 'AW-18647062211/rGLxCIuT9NAdEMOtzrtF',
+      trialDownload: 'AW-18647062211/bewRCIiT9NAdEMOtzrtF',
+      monthlyCta: 'AW-18647062211/Zz9YCI6T9NAdEMOtzrtF',
+      lifetimeCta: 'AW-18647062211/dvydCLXG_tAdEMOtzrtF',
+      monthlyPurchase: 'AW-18647062211/u6TRCLjG_tAdEMOtzrtF',
+      lifetimePurchase: 'AW-18647062211/JEDdCLvG_tAdEMOtzrtF',
+    };
+
+    window.focanaTrackAdsConversion = function (action, purchase, onComplete) {
+      const destination = destinations[action];
+      if (!destination) {
+        onComplete?.();
+        return;
+      }
+
+      const parameters = { send_to: destination };
+      if (action === 'monthlyPurchase' || action === 'lifetimePurchase') {
+        parameters.value = purchase?.value ?? 0;
+        parameters.currency = purchase?.currency || 'USD';
+        if (purchase?.transactionId) parameters.transaction_id = purchase.transactionId;
+      }
+      if (onComplete) {
+        let completed = false;
+        const finish = () => {
+          if (completed) return;
+          completed = true;
+          window.clearTimeout(timeout);
+          onComplete();
+        };
+        const timeout = window.setTimeout(finish, 350);
+        parameters.event_callback = finish;
+        parameters.event_timeout = 350;
+      }
+      try {
+        window.gtag('event', 'conversion', parameters);
+      } catch {
+        parameters.event_callback?.();
+      }
+    };
   })();
 </script>

@@ -606,7 +606,12 @@ const checkoutUrl = '/download';
 
       const openCheckout = async () => {
         if (!/^https:\/\/focana\.lemonsqueezy\.com\//.test(CHECKOUT_URL)) {
-          window.location.assign(CHECKOUT_URL);
+          const navigate = () => window.location.assign(CHECKOUT_URL);
+          if (window.focanaTrackAdsConversion) {
+            window.focanaTrackAdsConversion('trialCta', null, navigate);
+          } else {
+            navigate();
+          }
           return;
         }
 
