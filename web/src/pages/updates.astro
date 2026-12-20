@@ -1,6 +1,7 @@
 ---
 import Analytics from '@vercel/analytics/astro';
 import SpeedInsights from '@vercel/speed-insights/astro';
+import GoogleTag from '../components/GoogleTag.astro';
 import { SITE_ORIGIN } from '../lib/siteOrigin';
 import releasesData from '../data/releases.json';
 
@@ -26,6 +27,7 @@ const heroSummary = latestRelease?.summary || fallbackSummary;
 
 <html lang="en">
   <head>
+    <GoogleTag />
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>

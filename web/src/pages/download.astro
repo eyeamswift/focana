@@ -2,6 +2,7 @@
 import Analytics from '@vercel/analytics/astro';
 import SpeedInsights from '@vercel/speed-insights/astro';
 import CheckoutBrandHeader from '../components/CheckoutBrandHeader.astro';
+import GoogleTag from '../components/GoogleTag.astro';
 import { SITE_ORIGIN } from '../lib/siteOrigin';
 
 const title = "Download Focana";
@@ -16,6 +17,7 @@ const fallbackSiteOrigin = SITE_ORIGIN;
 
 <html lang="en">
   <head>
+    <GoogleTag />
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>

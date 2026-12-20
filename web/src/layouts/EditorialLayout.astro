@@ -1,6 +1,7 @@
 ---
 import Analytics from '@vercel/analytics/astro';
 import SpeedInsights from '@vercel/speed-insights/astro';
+import GoogleTag from '../components/GoogleTag.astro';
 import { SITE_NAME } from '../data/site';
 import { SITE_ORIGIN } from '../lib/siteOrigin';
 
@@ -30,6 +31,7 @@ const checkoutUrl = '/download';
 
 <html lang="en">
   <head>
+    {Astro.url.pathname.replace(/\/$/, '') !== '/love' && <GoogleTag />}
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
 

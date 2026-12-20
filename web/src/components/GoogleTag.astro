@@ -1,0 +1,31 @@
+<script is:inline>
+  (function () {
+    function hasPrivateContext(url) {
+      const path = url.pathname.replace(/\/$/, '');
+      return (
+        url.searchParams.has('email') ||
+        url.searchParams.has('order_id') ||
+        url.searchParams.has('license_key') ||
+        (url.origin === window.location.origin && (
+          path === '/survey' ||
+          path === '/purchase-complete' ||
+          path === '/love' ||
+          path.startsWith('/friends-and-family/')
+        ))
+      );
+    }
+
+    // Checkout links and private forms can carry personal information in URLs.
+    if (hasPrivateContext(new URL(window.location.href))) return;
+    if (document.referrer && hasPrivateContext(new URL(document.referrer))) return;
+
+    window.dataLayer = window.dataLayer || [];
+    window.gtag = function () { window.dataLayer.push(arguments); };
+    window.gtag('js', new Date());
+
+    const script = document.createElement('script');
+    script.async = true;
+    script.src = 'https://www.googletagmanager.com/gtm.js?id=GTM-NRZB94S4';
+    document.head.appendChild(script);
+  })();
+</script>

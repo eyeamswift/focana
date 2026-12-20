@@ -2,6 +2,7 @@
 import Analytics from '@vercel/analytics/astro';
 import SpeedInsights from '@vercel/speed-insights/astro';
 import FocanaLanding from '../components/FocanaLanding.jsx';
+import GoogleTag from '../components/GoogleTag.astro';
 import {
   SITE_DESCRIPTION,
   SITE_NAME,
@@ -97,6 +98,7 @@ const softwareSchema = {
 
 <html lang="en">
   <head>
+    <GoogleTag />
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
 

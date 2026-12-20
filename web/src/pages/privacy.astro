@@ -28,7 +28,7 @@ const webPageSchema = {
     <section class="policy-card">
       <span class="eyebrow">Privacy</span>
       <h1>{title}</h1>
-      <p class="effective-date">Effective August 27, 2026</p>
+      <p class="effective-date">Effective December 20, 2026</p>
       <p>
         This page explains what information we collect through the Focana website, email capture
         flows, checkout-related pages, testimonial forms, and support forms, and how we use that
@@ -48,7 +48,7 @@ const webPageSchema = {
             permission, and your preferred name attribution.
           </li>
           <li>Purchase and fulfillment information sent through Lemon Squeezy when you buy Focana.</li>
-          <li>Basic analytics and page interaction data through Vercel Analytics, Vercel Speed Insights, and PostHog.</li>
+          <li>Basic analytics and page interaction data through Vercel Analytics, Vercel Speed Insights, PostHog, and Google Tag Manager.</li>
         </ul>
       </article>
 
@@ -58,6 +58,7 @@ const webPageSchema = {
           <li>To deliver downloads, confirmations, receipts, and product access details.</li>
           <li>To manage waitlists, beta signups, email updates, and purchase follow-up.</li>
           <li>To understand how people find the site and which content or flows are working.</li>
+          <li>To measure the performance of our advertising campaigns.</li>
           <li>To improve product onboarding, support, release communications, and site usability.</li>
           <li>
             To review testimonial submissions, optionally check whether a supplied email matches
@@ -71,7 +72,8 @@ const webPageSchema = {
         <p>
           We use Supabase to store submitted form data and operational records, Loops for email
           marketing and contact creation, Lemon Squeezy for checkout and purchase webhooks, and
-          Vercel plus PostHog for site analytics and performance monitoring.
+          Vercel plus PostHog for site analytics and performance monitoring, and Google Tag Manager
+          for advertising measurement.
         </p>
         <p>
           These providers may process information on our behalf to help us run the site, fulfill
