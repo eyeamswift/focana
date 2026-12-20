@@ -7,7 +7,6 @@ import {
   isValidEmail,
   normalizeEmail,
 } from "../lib/emailCapture";
-import { siteFounder } from "../data/site";
 
 const COLORS = {
   sunshineYellow: "#F59E0B",
@@ -27,13 +26,6 @@ const COLORS = {
 };
 
 const SHOW_BRAIN_STATE_SECTION = false;
-
-const founderProfiles = [
-  { label: "About Justin", href: siteFounder.aboutHref },
-  { label: "LinkedIn", href: "https://www.linkedin.com/in/justinfranklin90" },
-  { label: "Substack", href: "https://adhdfounder.substack.com" },
-  { label: "X", href: "https://x.com/eyeamswift" },
-];
 
 const brainStates = [
   {
@@ -3416,118 +3408,6 @@ export default function FocanaLanding() {
             <button onClick={() => openPricingSection("features_cta")} className="cta-btn" style={{ fontSize: "18px", padding: "18px 40px" }}>
               Let&apos;s Go
             </button>
-          </div>
-        </div>
-      </section>
-
-      {/* FOUNDER STORY */}
-      <section id="founder-story" style={{
-        padding: "88px 0 100px",
-        background: COLORS.softCream,
-        borderTop: `1px solid ${COLORS.beigeBorder}`,
-        boxShadow: "inset 0 18px 34px rgba(92, 64, 51, 0.035)",
-      }}>
-        <div className="section">
-          <div style={{ maxWidth: "980px", margin: "0 auto" }}>
-            <h2 style={{
-              fontFamily: "'Outfit', sans-serif",
-              fontSize: "clamp(32px, 4vw, 48px)",
-              fontWeight: 800,
-              color: COLORS.warmBrown,
-              lineHeight: 1.15,
-              textAlign: "center",
-              marginBottom: "48px",
-            }}>Who built Focana, and why does it exist?</h2>
-
-            <div style={{
-              background: "white",
-              borderRadius: "24px",
-              padding: "32px",
-              border: `1px solid ${COLORS.beigeBorder}`,
-              display: "flex",
-              alignItems: "center",
-              gap: "32px",
-              flexWrap: "wrap",
-            }}>
-              <div style={{ flex: "0 0 180px", margin: "0 auto" }}>
-                <img
-                  src="/founder-story.jpeg"
-                  alt="Justin, founder of Focana and NeurDi Labs"
-                  width="180"
-                  height="180"
-                  style={{
-                    display: "block",
-                    width: "100%",
-                    maxWidth: "180px",
-                    aspectRatio: "1 / 1",
-                    objectFit: "cover",
-                    borderRadius: "24px",
-                    boxShadow: "0 18px 36px rgba(92, 64, 51, 0.12)",
-                  }}
-                />
-              </div>
-
-              <div style={{ flex: "1 1 420px" }}>
-                <p style={{ fontSize: "17px", lineHeight: 1.6, color: COLORS.coffeeBrown, margin: "0 0 16px" }}>
-                  <strong style={{ color: COLORS.warmBrown }}>{siteFounder.name}</strong> is the founder of Focana and NeurDi Labs. He built Focana after years of trying productivity tools that created more setup, more guilt, and more room to lose the thread.
-                </p>
-
-                <p style={{ fontSize: "17px", lineHeight: 1.8, color: COLORS.warmBrown, margin: "0 0 16px" }}>
-                  I was diagnosed with ADHD at 30 after college, grad school, and nearly a decade into my career. I showed flashes of what I was capable of, but mostly felt like a high-potential underperformer. That led me down a dark path of shame, guilt, and depression.
-                </p>
-
-                <p style={{ fontSize: "17px", lineHeight: 1.8, color: COLORS.warmBrown, margin: "0 0 16px" }}>
-                  I tried every productivity tool I could find, but none of them stuck.
-                </p>
-
-                <p style={{ fontSize: "17px", lineHeight: 1.8, color: COLORS.warmBrown, margin: "0 0 18px" }}>
-                  NeurDi Labs exists because I got tired of waiting for someone else to build what I needed and what we need. Focana is the flagship product from that mission: a calm desktop focus system designed specifically for neurodivergent brains.
-                </p>
-
-                <p style={{ fontSize: "17px", lineHeight: 1.6, color: COLORS.coffeeBrown, margin: 0 }}>
-                  <strong>{siteFounder.name}</strong> {"\u2014"} Founder, Focana and NeurDi Labs
-                </p>
-
-                <div
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    gap: "16px",
-                    marginTop: "20px",
-                  }}
-                >
-                  {founderProfiles.map((profile) => (
-                    <a
-                      key={profile.label}
-                      href={profile.href}
-                      target={profile.href.startsWith("http") ? "_blank" : undefined}
-                      rel={profile.href.startsWith("http") ? "noopener noreferrer" : undefined}
-                      style={{
-                        fontSize: "14px",
-                        fontWeight: 700,
-                        color: COLORS.warmBrown,
-                        textDecoration: "underline",
-                        textDecorationColor: COLORS.deepAmber,
-                        textUnderlineOffset: "4px",
-                      }}
-                    >
-                      {profile.label}
-                    </a>
-                  ))}
-                </div>
-              </div>
-
-            </div>
-
-            <div style={{ marginTop: "40px", textAlign: "center" }}>
-              <button
-                onClick={() => openPricingSection("founder_story_cta")}
-                className="cta-btn"
-                style={{ fontSize: "17px", padding: "16px 32px", justifyContent: "center" }}
-              >
-                Start free trial <span style={{ fontSize: "20px" }}>→</span>
-              </button>
-            </div>
           </div>
         </div>
       </section>
