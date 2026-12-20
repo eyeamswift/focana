@@ -54,7 +54,7 @@ import ReentryPrompt from './components/ReentryPrompt';
 import PostSessionPrompt from './components/PostSessionPrompt';
 import FocusFactCard from './components/FocusFactCard';
 import SessionBuilderComposer from './components/SessionBuilderComposer';
-import RunningTaskPlan, { TaskPlanTransitionPrompt } from './components/RunningTaskPlan';
+import RunningTaskPlan from './components/RunningTaskPlan';
 import AddTimeControl from './components/AddTimeControl';
 import PomodoroBreakPanel from './components/PomodoroBreakPanel';
 import LongSessionNudge from './components/LongSessionNudge';
@@ -73,6 +73,7 @@ import {
   getNextUnfinishedTask,
   normalizeTaskPlan,
   prepareTaskPlanForStart,
+  removeTask,
   setActiveSubtask,
   setActiveTask,
   setTaskCompleted,
@@ -109,9 +110,7 @@ const WINDOW_SIZES = {
   baseWidth: 460,
   runningWidth: 432,
   idleHeight: 124,
-  reentryPromptHeight: 430,
   reentryPromptStageHeights: {
-    taskEntry: 610,
     resumeChoice: 340,
     startChooser: 680,
     saveForLater: 540,
@@ -154,7 +153,7 @@ function getReentryPromptHeightForStage(stage) {
   if (stage === 'start-chooser') return WINDOW_SIZES.reentryPromptStageHeights.startChooser;
   if (stage === 'save-for-later') return WINDOW_SIZES.reentryPromptStageHeights.saveForLater;
   if (stage === 'snooze-options') return WINDOW_SIZES.reentryPromptStageHeights.snoozeOptions;
-  return WINDOW_SIZES.reentryPromptStageHeights.taskEntry;
+  return WINDOW_SIZES.reentryPromptStageHeights.resumeChoice;
 }
 const TASK_CHARACTER_LIMIT = 96;
 const PROJECT_CHARACTER_LIMIT = 64;
@@ -437,12 +436,6 @@ function formatMonthDay(date) {
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-function formatNumericMonthDay(value) {
-  const timestamp = getSortableDateMs(value);
-  if (!Number.isFinite(timestamp)) return '';
-  return new Date(timestamp).toLocaleDateString('en-US', { month: '2-digit', day: '2-digit' });
-}
-
 function formatSavedSourceDate(value, prefix = 'Saved') {
   const timestamp = getSortableDateMs(value);
   if (!Number.isFinite(timestamp)) return prefix;
@@ -516,7 +509,6 @@ export default function App() {
   const [projects, setProjects] = useState([]);
   const [taskPlan, setTaskPlan] = useState(() => createTaskPlanFromTitle(''));
   const [taskPlanCompletionDismissedFor, setTaskPlanCompletionDismissedFor] = useState(null);
-  const [taskPlanTransition, setTaskPlanTransition] = useState(null);
   const [runningPlanBuilderOpenSignal, setRunningPlanBuilderOpenSignal] = useState(0);
   const taskPlanRef = useRef(taskPlan);
   const [time, setTime] = useState(0);
@@ -602,7 +594,7 @@ export default function App() {
   const [postSessionResumeCandidate, setPostSessionResumeCandidate] = useState(null);
   const [postSessionSurfaceKind, setPostSessionSurfaceKind] = useState('post-session');
   const [postSessionFeedbackEnabled, setPostSessionFeedbackEnabled] = useState(false);
-  const [postSessionStartAssist, setPostSessionStartAssist] = useState(false);
+  const [hasEnteredNextFocus, setHasEnteredNextFocus] = useState(false);
   const [focusFactPresentation, setFocusFactPresentation] = useState(null);
   const [parkingLotTaskSwitchConfirm, setParkingLotTaskSwitchConfirm] = useState(null);
   const [activeCompleteConfirmOpen, setActiveCompleteConfirmOpen] = useState(false);
@@ -654,13 +646,8 @@ export default function App() {
   const [systemEntryResumeCandidate, setSystemEntryResumeCandidate] = useState(null);
   const [reentrySurfaceStage, setReentrySurfaceStage] = useState('task-entry');
   const [reentrySurfaceTaskText, setReentrySurfaceTaskText] = useState('');
-  const [reentrySurfaceProject, setReentrySurfaceProject] = useState('');
   const [reentrySurfaceMinutes, setReentrySurfaceMinutes] = useState('25');
-  const [reentrySurfaceSource, setReentrySurfaceSource] = useState(null);
-  const [reentrySurfaceRecap, setReentrySurfaceRecap] = useState('');
-  const [reentrySurfaceNextSteps, setReentrySurfaceNextSteps] = useState('');
   const [reentrySurfaceTaskPlan, setReentrySurfaceTaskPlan] = useState(() => createTaskPlanFromTitle(''));
-  const [reentrySurfaceCarryoverSeconds, setReentrySurfaceCarryoverSeconds] = useState(0);
   const hasSavedContext = Boolean(contextNotes.trim() || nextStepsNotes.trim());
 
   // Pulse
@@ -769,7 +756,6 @@ export default function App() {
   const sessionFeedbackFlowRef = useRef({ id: 0, captured: false });
   const sessionFeedbackPendingActionRef = useRef(null);
   const lastInteractionTimeRef = useRef(Date.now());
-  const taskPlanTransitionAfterCompletionRef = useRef(null);
   const isRunningRef = useRef(false);
   const focusInsightsSettingsRef = useRef(DEFAULT_FOCUS_INSIGHTS_SETTINGS);
   const focusLedgerSessionRef = useRef(null);
@@ -852,7 +838,6 @@ export default function App() {
       return nextPlan;
     });
     setTaskPlanCompletionDismissedFor(null);
-    setPostSessionStartAssist(false);
 
     if (
       postSessionResumeCandidate?.taskText
@@ -1167,7 +1152,9 @@ export default function App() {
   const showCenteredFullWindowCheckInToast = !isCompact
     && toast?.source === 'checkin-success'
     && toast?.placement === 'window-center';
-  const showUpdateBanner = updateState.status === 'downloaded' && Boolean(updateState.availableVersion);
+  const showUpdateBanner = updateState.status === 'downloaded'
+    && Boolean(updateState.availableVersion)
+    && !isRunning;
 
   const buildThoughtRecord = useCallback((text, sessionId = null) => ({
     id: Date.now().toString(36) + Math.random().toString(36).slice(2),
@@ -1329,23 +1316,7 @@ export default function App() {
     return buildResumeCandidateFromSession(latestResumableSession);
   }, [isRunning, isTimerVisible, latestResumableSession]);
 
-  const reentryParkingLotItems = useMemo(() => thoughts
-    .filter((thought) => thought?.completed !== true && typeof thought?.text === 'string' && thought.text.trim())
-    .map((thought, index) => ({
-      id: thought.id || `parking-${index}`,
-      sourceId: `parking:${thought.id || index}`,
-      title: thought.text.trim(),
-      meta: formatNumericMonthDay(thought.createdAt),
-      thought,
-      createdAtMs: getSortableDateMs(thought.createdAt),
-      originalIndex: index,
-    }))
-    .sort((a, b) => {
-      if (a.createdAtMs !== b.createdAtMs) return b.createdAtMs - a.createdAtMs;
-      return b.originalIndex - a.originalIndex;
-    }), [thoughts]);
-
-  const reentryHistoryItems = useMemo(() => {
+  const queuedToDoItems = useMemo(() => {
     const queuedPlanItems = [];
 
     sessions.forEach((session, sessionIndex) => {
@@ -1372,6 +1343,8 @@ export default function App() {
           id: `${sourceSessionId}:up-next:${planItem.id || planItemIndex}`,
           sourceId: `history-up-next:${sourceSessionId}:${planItem.id || planItemIndex}`,
           kind: 'up-next',
+          sessionId: session.id,
+          planItemId: planItem.id,
           title,
           meta: 'Up next',
           note: parentTask ? `Queued after ${parentTask}` : '',
@@ -1390,29 +1363,7 @@ export default function App() {
       return a.planItemIndex - b.planItemIndex;
     });
 
-    const savedSessionItems = sessions
-      .filter((session) => (
-        !session?.completed
-        && Boolean(session?.kept)
-        && typeof session?.task === 'string'
-        && session.task.trim()
-      ))
-      .map((session, index) => ({
-        id: session.id || `history-${index}`,
-        sourceId: `history:${session.id || index}`,
-        title: session.task.trim(),
-        meta: '',
-        note: '',
-        session,
-        createdAtMs: getSortableDateMs(session.createdAt),
-        originalIndex: index,
-      }))
-      .sort((a, b) => {
-        if (a.createdAtMs !== b.createdAtMs) return b.createdAtMs - a.createdAtMs;
-        return b.originalIndex - a.originalIndex;
-      });
-
-    return [...queuedPlanItems, ...savedSessionItems];
+    return queuedPlanItems;
   }, [sessions]);
 
   const effectiveReentryResumeCandidate = systemEntryResumeCandidate || reentryResumeCandidate;
@@ -1434,7 +1385,7 @@ export default function App() {
     || startupGateState === 'upgrade'
     || startupGateState === 'name'
   );
-  const showSurfaceReentryPrompt = (
+  const reentryCueVisible = (
     reentryAttentionVisible
       && startupGateState === 'ready'
       && !showPostSessionPrompt
@@ -1446,7 +1397,8 @@ export default function App() {
         || reentryPromptOverrideKind === 'start'
       )
   );
-  showSurfaceReentryPromptRef.current = showSurfaceReentryPrompt;
+  const showSurfaceReentryPrompt = reentryCueVisible && reentryPromptKind === 'resume-choice';
+  showSurfaceReentryPromptRef.current = reentryCueVisible;
 
   useEffect(() => {
     if (!reentryAttentionVisible) return;
@@ -1455,18 +1407,18 @@ export default function App() {
   }, [effectiveReentryResumeCandidate, reentryAttentionVisible, reentryPromptKind]);
 
   useEffect(() => {
-    if (!showSurfaceReentryPrompt) return;
+    if (!reentryCueVisible) return;
     reentryPromptVisibleBeforeModalRef.current = true;
     if (Number.isFinite(reentryNextCueAtRef.current)) return;
     scheduleReentryCueFromNow();
-  }, [scheduleReentryCueFromNow, showSurfaceReentryPrompt]);
+  }, [scheduleReentryCueFromNow, reentryCueVisible]);
 
   useEffect(() => {
-    if (!showSurfaceReentryPrompt) return;
+    if (!reentryCueVisible) return;
     if (!showHistoryModal && !distractionJarOpen) return;
     reentryReturnAfterModalRef.current = true;
     setReentryReturnAfterModal(true);
-  }, [distractionJarOpen, showHistoryModal, showSurfaceReentryPrompt]);
+  }, [distractionJarOpen, showHistoryModal, reentryCueVisible]);
 
   useEffect(() => {
     if (!showSurfaceReentryPrompt) {
@@ -1480,32 +1432,12 @@ export default function App() {
       markSavedResumePromptPresented(effectiveReentryResumeCandidate);
     }
 
-    const nextTaskText = clampTaskText(reentryPromptKind === 'resume-choice'
-      ? (effectiveReentryResumeCandidate?.taskText || task)
-      : (reentryPromptOverrideKind === 'start' ? '' : task));
-    const nextRecap = reentryPromptKind === 'resume-choice'
-      ? (typeof effectiveReentryResumeCandidate?.recap === 'string'
-        ? effectiveReentryResumeCandidate.recap
-        : (typeof effectiveReentryResumeCandidate?.notes === 'string' ? effectiveReentryResumeCandidate.notes : ''))
-      : '';
-    const nextNextSteps = reentryPromptKind === 'resume-choice' && typeof effectiveReentryResumeCandidate?.nextSteps === 'string'
-      ? effectiveReentryResumeCandidate.nextSteps
-      : '';
-    const nextTaskPlan = reentryPromptKind === 'resume-choice'
-      ? prepareTaskPlanForStart(effectiveReentryResumeCandidate?.taskPlan, nextTaskText)
-      : prepareTaskPlanForStart(null, nextTaskText);
+    const nextTaskText = clampTaskText(effectiveReentryResumeCandidate?.taskText || task);
+    const nextTaskPlan = prepareTaskPlanForStart(effectiveReentryResumeCandidate?.taskPlan, nextTaskText);
 
-    setReentrySurfaceStage(reentryPromptKind === 'resume-choice' ? 'resume-choice' : 'task-entry');
+    setReentrySurfaceStage('resume-choice');
     setReentrySurfaceTaskText(nextTaskText);
-    setReentrySurfaceSource(null);
-    setReentrySurfaceRecap(nextRecap);
-    setReentrySurfaceNextSteps(nextNextSteps);
     setReentrySurfaceTaskPlan(nextTaskPlan);
-    setReentrySurfaceCarryoverSeconds(
-      reentryPromptKind === 'resume-choice'
-        ? Math.max(0, Math.floor(Number(effectiveReentryResumeCandidate?.carryoverSeconds) || 0))
-        : 0,
-    );
     setReentrySurfaceMinutes(String(getDefaultReentryMinutes()));
   }, [
     getDefaultReentryMinutes,
@@ -2565,7 +2497,6 @@ export default function App() {
     postSessionReturnToFloatingRef.current = false;
     setShowPostSessionPrompt(false);
     setPostSessionFeedbackEnabled(false);
-    setPostSessionStartAssist(false);
   }, [updateReentryBreakReturnAvailable]);
 
   function markSavedResumePromptPresented(candidate) {
@@ -2631,7 +2562,9 @@ export default function App() {
     setSystemEntryResumeCandidate(promptState.resumeCandidate);
     setReentryStrongActive(false);
     setReentryPromptOverrideKind(promptState.promptKind);
+    if (source !== 'login') setHasEnteredNextFocus(true);
     setReentryAttentionVisible(true);
+    if (promptState.promptKind === 'start') setIsCompact(false);
     if (promptState.promptKind === 'resume-choice') {
       markSavedResumePromptPresented(promptState.resumeCandidate);
     }
@@ -2726,6 +2659,7 @@ export default function App() {
       clearTimeout(reentryStrongTimeoutRef.current);
     }
     setReentryAttentionVisible(true);
+    setHasEnteredNextFocus(true);
     setReentryStrongActive(true);
     reentryStrongTimeoutRef.current = window.setTimeout(() => {
       setReentryStrongActive(false);
@@ -2835,12 +2769,12 @@ export default function App() {
   }, [closeFloatingReentryPrompt, reentryReturnAfterModal]);
 
   useEffect(() => {
-    const reentryModalOpen = showHistoryModal || distractionJarOpen;
+    const reentryModalOpen = showSettings || showHistoryModal || distractionJarOpen;
     if (reentryModalWasOpenRef.current && !reentryModalOpen) {
       restoreReentryPromptAfterModal();
     }
     reentryModalWasOpenRef.current = reentryModalOpen;
-  }, [distractionJarOpen, restoreReentryPromptAfterModal, showHistoryModal]);
+  }, [distractionJarOpen, restoreReentryPromptAfterModal, showHistoryModal, showSettings]);
 
   const handleExitCompact = useCallback(() => {
     const compactModeActive = isCompact
@@ -2899,6 +2833,17 @@ export default function App() {
       : exitTargetHeight;
   }, [checkInState, hasSavedContext, isCompact, isRunning, isStartModalOpen, isTimerVisible, reentrySurfaceStage, showSurfaceReentryPrompt, task]);
 
+  // A new-task reminder uses the ordinary composer even if the idle app was compact.
+  useEffect(() => {
+    if (!reentryCueVisible || reentryPromptKind !== 'start' || !isCompact) return undefined;
+    let cancelled = false;
+    void (async () => {
+      const floating = await window.electronAPI.getFloatingMinimized?.();
+      if (!cancelled && !floating) handleExitCompact();
+    })();
+    return () => { cancelled = true; };
+  }, [handleExitCompact, isCompact, reentryCueVisible, reentryPromptKind]);
+
   const captureCompactReturnBounds = useCallback(() => {
     window.electronAPI.capturePillRestoreBounds?.();
     pendingCompactRestoreRef.current = false;
@@ -2933,6 +2878,11 @@ export default function App() {
   }, [exitCompactForReturnDetour, isCompact]);
 
   const openSettingsModal = useCallback(() => {
+    if (showSurfaceReentryPromptRef.current || reentryAttentionVisibleRef.current) {
+      reentryReturnAfterModalRef.current = true;
+      reentryForceRestoreAfterModalRef.current = true;
+      setReentryReturnAfterModal(true);
+    }
     if (isCompact) {
       settingsReturnToCompactRef.current = true;
       exitCompactForReturnDetour(() => {
@@ -3021,13 +2971,17 @@ export default function App() {
   const requestCompactEntry = useCallback(({ restorePreviousBounds = false, delayMs = 0 } = {}) => {
     if (focusFactPresentation) return;
     pendingCompactRestoreRef.current = restorePreviousBounds === true;
+    const enterCompact = () => {
+      // Hide the full surface in the same commit that swaps in compact mode so
+      // neither surface can paint at the other mode's window geometry.
+      setCompactTransitioning(true);
+      setIsCompact(true);
+    };
     if (delayMs > 0) {
-      setTimeout(() => {
-        setIsCompact(true);
-      }, delayMs);
+      setTimeout(enterCompact, delayMs);
       return;
     }
-    setIsCompact(true);
+    enterCompact();
   }, [focusFactPresentation]);
 
   const closeQuitResidentInfo = useCallback(({ returnToPreviousDisplayMode = false } = {}) => {
@@ -3805,7 +3759,6 @@ export default function App() {
     setTask(clampTaskText(nextTask));
     setTaskPlan(nextTaskPlan);
     setTaskPlanCompletionDismissedFor(null);
-    setTaskPlanTransition(null);
     setContextNotes(nextContextNotes);
     setMode(nextMode);
     setInitialTime(nextInitialTime);
@@ -3922,7 +3875,6 @@ export default function App() {
     projectRef.current = '';
     setTaskPlan(createTaskPlanFromTitle(''));
     setTaskPlanCompletionDismissedFor(null);
-    setTaskPlanTransition(null);
     setInitialTime(0);
     setContextNotes('');
     setNextStepsNotes('');
@@ -3936,7 +3888,7 @@ export default function App() {
     setSessionStartTime(null);
     setPostSessionResumeCandidate(null);
     setPostSessionFeedbackEnabled(false);
-    setPostSessionStartAssist(false);
+    setHasEnteredNextFocus(true);
     setParkingLotTaskSwitchConfirm(null);
     invalidatePendingSessionCreation();
     resetSessionFeedbackFlow();
@@ -4317,7 +4269,7 @@ export default function App() {
     showTimerValidationModal ||
     showQuitResidentInfo;
   const reentryModalBlockerOpen = (reentryReturnAfterModal || reentryReturnAfterModalRef.current)
-    && (showHistoryModal || showTaskPreview || distractionJarOpen);
+    && (showSettings || showHistoryModal || showTaskPreview || distractionJarOpen);
 
   const reentryHardResetRequired =
     !sessionStateHydrated ||
@@ -4411,11 +4363,11 @@ export default function App() {
 
   useEffect(() => {
     if (!systemEntryRevealPending) return;
-    if (!showSurfaceReentryPrompt) return;
+    if (!reentryCueVisible) return;
 
     void window.electronAPI.showSystemEntryWindow?.();
     setSystemEntryRevealPending(false);
-  }, [showSurfaceReentryPrompt, systemEntryRevealPending]);
+  }, [reentryCueVisible, systemEntryRevealPending]);
 
   useEffect(() => {
     if (!showPostSessionPrompt && !focusFactPresentation && !systemEntryPendingActive) return undefined;
@@ -6131,7 +6083,6 @@ export default function App() {
     taskPlanRef.current = nextTaskPlan;
     setTaskPlan(nextTaskPlan);
     setTaskPlanCompletionDismissedFor(null);
-    setTaskPlanTransition(null);
     if (hasNotesOverride && nextNotes !== contextNotes) {
       setContextNotes(nextNotes);
     }
@@ -6142,7 +6093,7 @@ export default function App() {
       setCurrentSessionId(nextSessionId);
     }
     setPostSessionResumeCandidate(null);
-    setPostSessionStartAssist(false);
+    setHasEnteredNextFocus(true);
     try {
       if (nextSessionId) {
         const updated = await SessionStore.update(nextSessionId, {
@@ -6262,11 +6213,11 @@ export default function App() {
     }
 
     if (shouldReturnToCompact) {
-      requestCompactEntry({ restorePreviousBounds: true, delayMs: 80 });
+      requestCompactEntry({ restorePreviousBounds: true });
     }
   };
 
-  const openFreshTaskComposer = useCallback(({ bringToFront = false, promptTone = 'first' } = {}) => {
+  const openFreshTaskComposer = useCallback(({ bringToFront = false } = {}) => {
     lastInteractionTimeRef.current = Date.now();
     reentryStartNewAfterResolveRef.current = false;
     postSessionNotesActionRef.current = null;
@@ -6290,7 +6241,10 @@ export default function App() {
     closeFloatingReentryPrompt();
     setFloatingBreakState({ open: false });
     handleClear();
-    setPostSessionStartAssist(promptTone === 'next');
+    setHasEnteredNextFocus(true);
+    setReentryPromptOverrideKind('start');
+    setReentryAttentionVisible(true);
+    scheduleReentryCueFromNow();
 
     if (bringToFront) {
       window.electronAPI.bringToFront?.();
@@ -6298,67 +6252,18 @@ export default function App() {
     window.setTimeout(() => {
       taskInputRef.current?.focus();
     }, 100);
-  }, [clearSystemEntryPending, closeFloatingReentryPrompt, handleClear, setFloatingBreakState]);
+  }, [clearSystemEntryPending, closeFloatingReentryPrompt, handleClear, scheduleReentryCueFromNow, setFloatingBreakState]);
 
   const openWhatsNextPrompt = useCallback(({ bringToFront = false } = {}) => {
-    handleClear();
     clearPulse();
-    setPostSessionStartAssist(false);
-    setReentryPromptOverrideKind('start');
-    setReentrySurfaceStage('task-entry');
-    setReentrySurfaceTaskText('');
-    setReentrySurfaceProject('');
-    setReentrySurfaceMinutes(String(getDefaultReentryMinutes()));
-    scheduleReentryCueFromNow();
-    setReentryStrongActive(false);
-    setReentryAttentionVisible(true);
-    closeFloatingReentryPrompt();
-
-    if (bringToFront) {
-      window.electronAPI.bringToFront?.();
-    }
-  }, [clearPulse, closeFloatingReentryPrompt, getDefaultReentryMinutes, handleClear, scheduleReentryCueFromNow]);
+    openFreshTaskComposer({ bringToFront });
+  }, [clearPulse, openFreshTaskComposer]);
 
   const continueAfterDirectCompletion = useCallback(({
-    pendingTaskPlanTransition = null,
     bringToFront = false,
   } = {}) => {
-    if (pendingTaskPlanTransition?.nextTask?.title) {
-      const nextPlan = setActiveTask(
-        pendingTaskPlanTransition.taskPlan,
-        pendingTaskPlanTransition.nextTask.id,
-      );
-      const nextTaskTitle = pendingTaskPlanTransition.nextTask.title;
-      setTask(nextTaskTitle);
-      setTaskPlan(nextPlan);
-      setTaskPlanCompletionDismissedFor(null);
-      setTaskPlanTransition({
-        completedTask: pendingTaskPlanTransition.completedTaskTitle,
-        nextTask: nextTaskTitle,
-      });
-      setContextNotes('');
-      setNextStepsNotes('');
-      setCurrentSessionId(null);
-      setIsRunning(false);
-      setIsTimerVisible(false);
-      setTime(0);
-      setInitialTime(0);
-      setSessionStartTime(null);
-      elapsedBeforeRunRef.current = 0;
-      persistIdleTimerSnapshot({
-        taskText: nextTaskTitle,
-        recapText: '',
-        nextStepsText: '',
-        taskPlanSnapshot: nextPlan,
-        nextMode: 'freeflow',
-        sessionId: null,
-      });
-      if (bringToFront) window.electronAPI.bringToFront?.();
-      return;
-    }
-
     openWhatsNextPrompt({ bringToFront });
-  }, [openWhatsNextPrompt, persistIdleTimerSnapshot]);
+  }, [openWhatsNextPrompt]);
 
   const presentFocusFact = useCallback(async ({ destination, suppress = false } = {}) => {
     if (suppress || isCompact) return false;
@@ -6484,9 +6389,7 @@ export default function App() {
       if (streak >= 2) track('session_streak', { streak_count: streak });
     } catch (_) { /* non-critical */ }
 
-    const pendingTaskPlanTransition = taskPlanTransitionAfterCompletionRef.current;
-    taskPlanTransitionAfterCompletionRef.current = null;
-    const destination = { pendingTaskPlanTransition, bringToFront };
+    const destination = { bringToFront };
     const factPresented = await presentFocusFact({
       destination,
       suppress: !allowFocusFact || normalizedSource === 'resume_prompt' || normalizedSource === 'checkin',
@@ -6537,14 +6440,6 @@ export default function App() {
     const completedTaskPlan = activePlanTaskForCompletion?.id
       ? setTaskCompleted(preparedTaskPlan, activePlanTaskForCompletion.id, true)
       : preparedTaskPlan;
-    const nextPlanTask = getNextUnfinishedTask(completedTaskPlan);
-    taskPlanTransitionAfterCompletionRef.current = nextPlanTask
-      ? {
-        taskPlan: completedTaskPlan,
-        completedTaskTitle: activePlanTaskForCompletion?.title || task,
-        nextTask: nextPlanTask,
-      }
-      : null;
     setTaskPlan(completedTaskPlan);
     setTaskPlanCompletionDismissedFor(null);
 
@@ -6790,13 +6685,12 @@ export default function App() {
     projectRef.current = nextProject;
     setTaskPlan(nextTaskPlan);
     setTaskPlanCompletionDismissedFor(null);
-    setTaskPlanTransition(null);
     setContextNotes(nextNotes);
     setNextStepsNotes(nextNextSteps);
     setCurrentSessionId(nextSessionId);
     setSessionMinutes(String(selectedMode === TIMER_MODES.TIMED ? safeMinutes : 25));
     setPostSessionResumeCandidate(null);
-    setPostSessionStartAssist(false);
+    setHasEnteredNextFocus(true);
     if (bringToFront) {
       window.electronAPI.bringToFront?.();
     }
@@ -6881,6 +6775,18 @@ export default function App() {
       ? eventPayload.payload
       : {};
 
+    if (action === 'open-composer') {
+      setHasEnteredNextFocus(true);
+      setReentryPromptOverrideKind('start');
+      setReentryAttentionVisible(true);
+      if (isCompact) handleExitCompact();
+      settleReentryCueAfterInteraction();
+      closeFloatingReentryPrompt();
+      window.electronAPI.bringToFront?.();
+      window.setTimeout(() => taskInputRef.current?.focus(), 100);
+      return;
+    }
+
     if (action === 'snooze') {
       snoozeReentryAttention(payload?.kind);
       return;
@@ -6909,7 +6815,7 @@ export default function App() {
     if (action === 'start-session') {
       handleFloatingReentryStart(payload);
     }
-  }, [beginStartSomethingNewFromResumeCandidate, handleBackToBreakMode, handleFloatingReentryStart, openHistoryFromReentry, openParkingLotFromReentry, snoozeReentryAttention]);
+  }, [beginStartSomethingNewFromResumeCandidate, closeFloatingReentryPrompt, handleBackToBreakMode, handleExitCompact, handleFloatingReentryStart, isCompact, openHistoryFromReentry, openParkingLotFromReentry, settleReentryCueAfterInteraction, snoozeReentryAttention]);
 
   const handleSurfaceReentryStart = useCallback((payload = {}) => {
     const payloadTaskPlan = payload?.taskPlan && typeof payload.taskPlan === 'object'
@@ -6920,19 +6826,8 @@ export default function App() {
       taskPlan: payloadTaskPlan || reentrySurfaceTaskPlan,
     };
 
-    if (payload?.promptKind !== 'resume-choice') {
-      nextPayload.notes = reentrySurfaceRecap;
-      nextPayload.nextSteps = reentrySurfaceNextSteps;
-      nextPayload.project = reentrySurfaceProject;
-      nextPayload.carryoverSeconds = reentrySurfaceCarryoverSeconds;
-    }
-
     startSessionFromReentryPrompt(nextPayload);
   }, [
-    reentrySurfaceCarryoverSeconds,
-    reentrySurfaceNextSteps,
-    reentrySurfaceProject,
-    reentrySurfaceRecap,
     reentrySurfaceTaskPlan,
     startSessionFromReentryPrompt,
   ]);
@@ -6945,29 +6840,6 @@ export default function App() {
     settleReentryCueAfterInteraction();
     setReentrySurfaceStage(nextStage);
   }, [settleReentryCueAfterInteraction]);
-
-  const handleReentrySurfaceTaskTextChange = useCallback((nextValue) => {
-    settleReentryCueAfterInteraction();
-    const nextTaskText = clampTaskText(nextValue);
-    setReentrySurfaceTaskText(nextTaskText);
-    setReentrySurfaceSource(null);
-    setReentrySurfaceRecap('');
-    setReentrySurfaceNextSteps('');
-    setReentrySurfaceProject('');
-    setReentrySurfaceCarryoverSeconds(0);
-    setReentrySurfaceTaskPlan(prepareTaskPlanForStart(null, nextTaskText));
-  }, [settleReentryCueAfterInteraction]);
-
-  const handleReentrySurfaceProjectChange = useCallback((nextValue) => {
-    settleReentryCueAfterInteraction();
-    setReentrySurfaceProject(clampProjectText(nextValue));
-  }, [settleReentryCueAfterInteraction]);
-
-  const handleReentrySurfaceCreateProject = useCallback((nextProject) => {
-    settleReentryCueAfterInteraction();
-    void handleCreateProject(nextProject);
-    setReentrySurfaceProject(normalizeProjectName(nextProject));
-  }, [handleCreateProject, settleReentryCueAfterInteraction]);
 
   const handleReentrySurfaceMinutesChange = useCallback((nextValue) => {
     settleReentryCueAfterInteraction();
@@ -6982,53 +6854,6 @@ export default function App() {
     setReentrySurfaceTaskPlan(syncActiveTaskTitle(nextPlan, primaryTask));
   }, [effectiveReentryResumeCandidate?.taskText, reentrySurfaceTaskText, settleReentryCueAfterInteraction, task]);
 
-  const handleSelectReentryParkingLotItem = useCallback((item) => {
-    const nextTaskText = clampTaskText(typeof item?.title === 'string' ? item.title : '').trim();
-    if (!nextTaskText) return;
-    settleReentryCueAfterInteraction();
-    setReentrySurfaceTaskText(nextTaskText);
-    setReentrySurfaceSource({
-      kind: 'parking',
-      id: typeof item?.sourceId === 'string' ? item.sourceId : `parking:${item?.id || nextTaskText}`,
-    });
-    setReentrySurfaceRecap('');
-    setReentrySurfaceNextSteps('');
-    setReentrySurfaceCarryoverSeconds(0);
-    setReentrySurfaceTaskPlan(prepareTaskPlanForStart(null, nextTaskText));
-  }, [settleReentryCueAfterInteraction]);
-
-  const handleOpenReentryHistoryDetails = useCallback((item) => {
-    if (item?.kind === 'up-next') {
-      const nextTaskText = clampTaskText(typeof item?.title === 'string' ? item.title : '').trim();
-      if (!nextTaskText) return;
-
-      settleReentryCueAfterInteraction();
-      setReentrySurfaceTaskText(nextTaskText);
-      setReentrySurfaceProject(normalizeProjectName(item.project));
-      setReentrySurfaceSource({
-        kind: 'up-next',
-        id: typeof item.sourceId === 'string' ? item.sourceId : `history-up-next:${item.id || nextTaskText}`,
-      });
-      setReentrySurfaceRecap('');
-      setReentrySurfaceNextSteps('');
-      setReentrySurfaceCarryoverSeconds(0);
-      setReentrySurfaceTaskPlan(prepareTaskPlanForStart(item.taskPlan, nextTaskText));
-      return;
-    }
-
-    const session = item?.session;
-    if (!session || typeof session !== 'object') return;
-
-    settleReentryCueAfterInteraction();
-    reentryReturnAfterModalRef.current = true;
-    reentryForceRestoreAfterModalRef.current = true;
-    setReentryReturnAfterModal(true);
-    setPreviewSession(session);
-    setPreviewUseTaskEnabled(true);
-    setPreviewRestoreEnabled(false);
-    setShowHistoryModal(false);
-    setShowTaskPreview(true);
-  }, [settleReentryCueAfterInteraction]);
 
   useEffect(() => {
     const cleanup = window.electronAPI.onFloatingReentryAction?.((payload) => {
@@ -7146,7 +6971,6 @@ export default function App() {
     setPostSessionResumeCandidate(candidate);
     setPostSessionSurfaceKind('pause');
     setPostSessionFeedbackEnabled(false);
-    setPostSessionStartAssist(false);
     setShowPostSessionPrompt(true);
     postSessionReturnToCompactRef.current = shouldReturnToCompact;
     postSessionReturnToFloatingRef.current = shouldReturnToFloating;
@@ -7214,7 +7038,6 @@ export default function App() {
     setPostSessionResumeCandidate(candidate);
     setPostSessionSurfaceKind('post-session');
     setPostSessionFeedbackEnabled(false);
-    setPostSessionStartAssist(false);
     setShowPostSessionPrompt(true);
     postSessionReturnToCompactRef.current = returnToFloating ? false : returnToCompact === true;
     postSessionReturnToFloatingRef.current = returnToFloating === true;
@@ -7240,7 +7063,6 @@ export default function App() {
     projectRef.current = candidate.project || '';
     setTaskPlan(candidate.taskPlan);
     setTaskPlanCompletionDismissedFor(null);
-    setTaskPlanTransition(null);
     setContextNotes(candidate.recap);
     setNextStepsNotes(candidate.nextSteps);
     setCurrentSessionId(null);
@@ -7267,7 +7089,6 @@ export default function App() {
     setShowPostSessionPrompt(false);
     setPostSessionSurfaceKind('post-session');
     setPostSessionFeedbackEnabled(false);
-    setPostSessionStartAssist(false);
     postSessionReturnToCompactRef.current = false;
     postSessionReturnToFloatingRef.current = false;
     reentryEligibleSinceRef.current = null;
@@ -7720,7 +7541,6 @@ export default function App() {
       projectRef.current = nextProject;
       setTaskPlan(nextTaskPlan);
       setTaskPlanCompletionDismissedFor(null);
-      setTaskPlanTransition(null);
       setContextNotes(nextNotes);
       setNextStepsNotes(nextNextSteps);
       if (sessionId && sessionId !== currentSessionId) {
@@ -7972,7 +7792,7 @@ export default function App() {
       });
     }
     closePostSessionSurface();
-    openFreshTaskComposer({ promptTone: 'first' });
+    openFreshTaskComposer();
   }, [closePostSessionSurface, openFreshTaskComposer, postSessionIsPauseWrap, postSessionResumeCandidate, savePausedPostSessionChoice, updatePostSessionSession]);
 
   const handlePostSessionMoveToNextTask = useCallback(async (notes = {}) => {
@@ -8012,7 +7832,6 @@ export default function App() {
     setTask(nextTaskText);
     setTaskPlan(nextTaskPlan);
     setTaskPlanCompletionDismissedFor(null);
-    setTaskPlanTransition(null);
     setContextNotes('');
     setNextStepsNotes('');
     setCurrentSessionId(null);
@@ -8629,7 +8448,6 @@ export default function App() {
     projectRef.current = nextProject;
     setTaskPlan(nextTaskPlan);
     setTaskPlanCompletionDismissedFor(null);
-    setTaskPlanTransition(null);
     setTime(0);
     setInitialTime(0);
     setIsRunning(false);
@@ -8647,7 +8465,7 @@ export default function App() {
     setShowTaskPreview(false);
     setShowHistoryModal(false);
     setPostSessionResumeCandidate(null);
-    setPostSessionStartAssist(false);
+    setHasEnteredNextFocus(true);
     historyReturnToCompactRef.current = false;
     settingsReturnToCompactRef.current = false;
     parkingLotReturnToCompactRef.current = false;
@@ -8722,6 +8540,36 @@ export default function App() {
       }
     } catch (error) {
       console.error('Analytics tracking failed in handleUseTask:', error);
+    }
+  };
+
+  const handleUseQueuedTask = (item) => {
+    if (!item?.title) return;
+    resetReentryAttention();
+    prepareTaskForStartChooser({
+      taskText: item.title,
+      project: item.project,
+      taskPlan: item.taskPlan,
+      suppressHistoryPop: true,
+    });
+  };
+
+  const handleDeleteQueuedTask = async (item) => {
+    try {
+      const session = (await SessionStore.list()).find((entry) => entry.id === item?.sessionId);
+      if (!session?.completed) return;
+      const plan = normalizeTaskPlan(session.taskPlan, session.task || '');
+      const queuedTask = plan.items.find((entry) => (
+        entry.id === item.planItemId && entry.id !== plan.activeTaskId && !entry.completed
+      ));
+      if (!queuedTask) return;
+      const updated = await SessionStore.update(session.id, { taskPlan: removeTask(plan, queuedTask.id) });
+      if (!updated) return;
+      await loadSessions();
+      showToast('success', 'Task deleted');
+    } catch (error) {
+      console.error('Error deleting queued task:', error);
+      showToast('warning', 'Could not delete task');
     }
   };
 
@@ -8837,13 +8685,21 @@ export default function App() {
   const handleCloseSettings = useCallback(() => {
     setShowSettings(false);
     const reopenedPrevModal = popAndOpenPrevModal();
+    const shouldForceRestoreIdleReentry = reentryForceRestoreAfterModalRef.current
+      && !task.trim()
+      && !isRunning
+      && !isTimerVisible
+      && reentrySurfaceStage === 'task-entry';
+    if (!reopenedPrevModal && restoreReentryPromptAfterModal(shouldForceRestoreIdleReentry)) {
+      return;
+    }
     if (settingsReturnToCompactRef.current && !reopenedPrevModal) {
       settingsReturnToCompactRef.current = false;
       requestCompactEntry({ restorePreviousBounds: true, delayMs: 80 });
       return;
     }
     settingsReturnToCompactRef.current = false;
-  }, [popAndOpenPrevModal, requestCompactEntry]);
+  }, [isRunning, isTimerVisible, popAndOpenPrevModal, reentrySurfaceStage, requestCompactEntry, restoreReentryPromptAfterModal, task]);
 
   const handleUpdateTaskNotes = async (sessionId, newNotes) => {
     const currentPreviewSession = previewSession?.id === sessionId ? previewSession : sessions.find((item) => item.id === sessionId) || null;
@@ -8897,7 +8753,7 @@ export default function App() {
   const handleDeleteSession = async (sessionId) => {
     try {
       const removed = await SessionStore.delete(sessionId);
-      if (!removed) return;
+      if (!removed) return false;
 
       await loadSessions();
 
@@ -8913,9 +8769,11 @@ export default function App() {
       }
 
       showToast('success', 'Session deleted');
+      return true;
     } catch (error) {
       console.error('Error deleting session:', error);
       showToast('warning', 'Could not delete session');
+      return false;
     }
   };
 
@@ -9065,6 +8923,7 @@ export default function App() {
     if (!thoughtId) return;
     setThoughts((prev) => prev.filter((thought) => thought.id !== thoughtId));
   }, []);
+
   const removeThoughts = useCallback((thoughtIds) => {
     if (!Array.isArray(thoughtIds) || thoughtIds.length === 0) return;
     const ids = new Set(thoughtIds);
@@ -9257,7 +9116,6 @@ export default function App() {
     isTimerVisible,
     task,
     taskPlan,
-    taskPlanTransition,
     hasSavedContext,
     isStartModalOpen,
     showSurfaceReentryPrompt,
@@ -9728,40 +9586,9 @@ export default function App() {
     setRunningPlanBuilderOpenSignal((prev) => prev + 1);
     handleExitCompact();
   };
-  const handleTaskPlanContinueNext = () => {
-    setTaskPlanTransition(null);
-    setIsStartModalOpen(true);
-    window.setTimeout(() => {
-      sessionMinutesInputRef.current?.focus();
-      sessionMinutesInputRef.current?.select();
-    }, 80);
-  };
-  const handleTaskPlanTransitionBreak = () => {
-    setTaskPlanTransition(null);
-    openPostSessionTransitionRef.current({
-      taskText: task,
-      recap: contextNotes,
-      nextSteps: nextStepsNotes,
-      taskPlan: persistableTaskPlan,
-      completedMinutes: 0,
-      completedMode: mode,
-    });
-  };
-  const handleTaskPlanTransitionSaveLater = () => {
-    setTaskPlanTransition(null);
-    persistIdleTimerSnapshot({
-      taskText: task,
-      recapText: contextNotes,
-      nextStepsText: nextStepsNotes,
-      taskPlanSnapshot: persistableTaskPlan,
-      nextMode: 'freeflow',
-      sessionId: null,
-    });
-    void window.electronAPI.enterFloatingMinimize?.();
-  };
   const fullScreenTaskState = isRunning ? 'running' : (isTimerVisible ? 'paused' : 'draft');
   const isRunningFullWindow = fullScreenTaskState === 'running';
-  const showReentryTaskHint = showSurfaceReentryPrompt && !isCompact;
+  const showReentryTaskHint = reentryCueVisible && !isCompact;
   const fullScreenTaskEyebrow = fullScreenTaskState === 'paused'
     ? 'Paused session'
     : 'Set your next focus';
@@ -9772,8 +9599,8 @@ export default function App() {
     : (isStartModalOpen
       ? 'Choose Freeflow or set a timer to begin.'
       : 'Start something new, or pick up saved work.');
-  const draftTaskPlaceholder = postSessionStartAssist
-    ? 'What are we focusing on next?'
+  const draftTaskPlaceholder = hasEnteredNextFocus
+    ? 'Where are we focusing next?'
     : 'Where are we focusing first?';
   const showDraftTaskPlanBuilder = fullScreenTaskState === 'draft' && !isStartModalOpen && task.trim().length > 0;
   const visibleFullScreenTaskHelper = showDraftTaskPlanBuilder ? '' : fullScreenTaskHelper;
@@ -9950,23 +9777,16 @@ export default function App() {
           reentryPromptKind={reentryPromptKind}
           reentryPromptStage={reentrySurfaceStage}
           reentryPromptTaskText={reentrySurfaceTaskText}
-          reentryPromptProject={reentrySurfaceProject}
-          reentryPromptProjects={projects}
           reentryPromptMinutes={reentrySurfaceMinutes}
           reentryResumeTaskName={effectiveReentryResumeCandidate?.taskText || ''}
           reentryResumeRecap={effectiveReentryResumeCandidate?.recap || ''}
           reentryResumeNextSteps={effectiveReentryResumeCandidate?.nextSteps || ''}
           reentryBreakReturnAvailable={reentryBreakReturnAvailable && reentryPromptKind === 'resume-choice'}
-          onReentryTaskTextChange={handleReentrySurfaceTaskTextChange}
-          onReentryProjectChange={handleReentrySurfaceProjectChange}
-          onReentryCreateProject={handleReentrySurfaceCreateProject}
           onReentryMinutesChange={handleReentrySurfaceMinutesChange}
           onReentryStageChange={handleReentrySurfaceStageChange}
           onReentryStartSession={handleSurfaceReentryStart}
           onReentrySaveForLaterFromResume={handleSaveForLaterFromResumeCandidate}
           onReentryCompleteFromResume={handleCompleteFromResumeCandidate}
-          onReentryOpenParkingLot={openParkingLotFromReentry}
-          onReentryOpenSessionHistory={openHistoryFromReentry}
           onReentrySnooze={snoozeReentryAttention}
           onReentryBackToBreakMode={handleBackToBreakMode}
           onReentryInteraction={handleReentryPromptInteraction}
@@ -10032,6 +9852,9 @@ export default function App() {
           onPreviewTask={handlePreviewTask}
           onDeleteSession={handleDeleteSession}
           onDeleteSessions={handleDeleteSessions}
+          queuedItems={queuedToDoItems}
+          onUseQueuedTask={handleUseQueuedTask}
+          onDeleteQueuedTask={handleDeleteQueuedTask}
         />
         <QuickCaptureModal isOpen={showQuickCapture} onClose={handleQuickCaptureClose} onSave={handleQuickCaptureSave} />
         <Toast toast={toast} onDismiss={() => setToast(null)} placement="pill-center" />
@@ -10124,7 +9947,7 @@ export default function App() {
             )}
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button aria-label="Open Settings" onClick={() => setShowSettings(true)} size="icon" variant="ghost" className="full-header__tool-btn">
+                <Button aria-label="Open Settings" onClick={openSettingsModal} size="icon" variant="ghost" className="full-header__tool-btn">
                   <Settings style={{ width: 20, height: 20 }} />
                 </Button>
               </TooltipTrigger>
@@ -10254,21 +10077,12 @@ export default function App() {
                   stage={reentrySurfaceStage}
                   strongActive={reentryStrongActive}
                   taskText={reentrySurfaceTaskText}
-                  project={reentrySurfaceProject}
-                  projects={projects}
                   minutes={reentrySurfaceMinutes}
-                  maxTaskLength={TASK_CHARACTER_LIMIT}
                   resumeTaskName={effectiveReentryResumeCandidate?.taskText || ''}
                   resumeRecap={effectiveReentryResumeCandidate?.recap || ''}
                   resumeNextSteps={effectiveReentryResumeCandidate?.nextSteps || ''}
-                  parkingLotItems={reentryParkingLotItems}
-                  historyItems={reentryHistoryItems}
-                  selectedSourceId={reentrySurfaceSource?.id || ''}
                   taskPlan={reentrySurfaceTaskPlan}
                   breakModeAvailable={reentryBreakReturnAvailable && reentryPromptKind === 'resume-choice'}
-                  onTaskTextChange={handleReentrySurfaceTaskTextChange}
-                  onProjectChange={handleReentrySurfaceProjectChange}
-                  onCreateProject={handleReentrySurfaceCreateProject}
                   onMinutesChange={handleReentrySurfaceMinutesChange}
                   onTaskPlanChange={handleReentrySurfaceTaskPlanChange}
                   onLayoutChange={resyncFullWindowSize}
@@ -10277,10 +10091,6 @@ export default function App() {
                   onStartSession={handleSurfaceReentryStart}
                   onSaveForLaterFromResume={handleSaveForLaterFromResumeCandidate}
                   onCompleteFromResume={handleCompleteFromResumeCandidate}
-                  onSelectParkingLotItem={handleSelectReentryParkingLotItem}
-                  onSelectHistorySession={handleOpenReentryHistoryDetails}
-                  onOpenParkingLot={openParkingLotFromReentry}
-                  onOpenSessionHistory={openHistoryFromReentry}
                   onSnooze={snoozeReentryAttention}
                   onBackToBreakMode={handleBackToBreakMode}
                 />
@@ -10304,14 +10114,6 @@ export default function App() {
                     onFeedbackDismiss={handlePostSessionFeedbackDismiss}
                   />
                 </div>
-              ) : taskPlanTransition ? (
-                <TaskPlanTransitionPrompt
-                  completedTask={taskPlanTransition.completedTask}
-                  nextTask={taskPlanTransition.nextTask}
-                  onContinue={handleTaskPlanContinueNext}
-                  onTakeBreak={handleTaskPlanTransitionBreak}
-                  onSaveLater={handleTaskPlanTransitionSaveLater}
-                />
               ) : (
                 <div className="draft-task-builder" data-testid={showDraftTaskPlanBuilder ? 'session-builder' : undefined}>
                   <TaskInput
@@ -10340,7 +10142,10 @@ export default function App() {
                         onLayoutChange={resyncFullWindowSize}
                       />
                     ) : null}
-                    onFocus={() => setIsNoteFocused(true)}
+                    onFocus={() => {
+                      setIsNoteFocused(true);
+                      if (showReentryTaskHint) settleReentryCueAfterInteraction();
+                    }}
                     onBlur={() => setIsNoteFocused(false)}
                     onTaskSubmit={handleTaskSubmit}
                     onLockedInteraction={handleLockedTaskInputInteraction}
@@ -10742,6 +10547,9 @@ export default function App() {
         onPreviewTask={handlePreviewTask}
         onDeleteSession={handleDeleteSession}
         onDeleteSessions={handleDeleteSessions}
+        queuedItems={queuedToDoItems}
+        onUseQueuedTask={handleUseQueuedTask}
+        onDeleteQueuedTask={handleDeleteQueuedTask}
       />
       <SettingsModal
         isOpen={showSettings}

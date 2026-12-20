@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getUpdateState: () => ipcRenderer.invoke('updates:get-state'),
   checkForAppUpdates: () => ipcRenderer.invoke('updates:check'),
   installAppUpdate: () => ipcRenderer.invoke('updates:install'),
+  e2eGetUpdaterDebugState: () => ipcRenderer.invoke('updates:e2e-get-debug-state'),
   getRuntimeInfo: () => ipcRenderer.invoke('app:get-runtime-info'),
   getLicenseStatus: () => ipcRenderer.invoke('license:get-status'),
   activateLicense: (licenseKey) => ipcRenderer.invoke('license:activate', licenseKey),

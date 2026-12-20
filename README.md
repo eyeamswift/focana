@@ -31,6 +31,22 @@ npm run build:web
 
 The desktop and web projects retain independent dependencies and deployment targets. GitHub Releases distributes the desktop app, while Vercel deploys from `web/`.
 
+## Product usage report
+
+Generate a privacy-safe live usage summary with name, email, activity windows, session counts, focus time, and last activity:
+
+```sh
+npm run metrics:report
+```
+
+Export every tracked person to a CSV that can be opened in Numbers or Excel:
+
+```sh
+npm run metrics:report -- --csv=/tmp/focana-usage-report.csv
+```
+
+The report uses precise opt-in Focus Ledger activity when available and labels session-feedback data as a lower-bound fallback. It never queries or exports task titles, notes, or detour text. Use `--help` for custom time windows and other output options.
+
 Release operators should link the ignored local Vercel configuration once per clone:
 
 ```sh

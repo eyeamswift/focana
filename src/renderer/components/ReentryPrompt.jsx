@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import SessionBuilderComposer from './SessionBuilderComposer';
-import ProjectField from './ProjectField';
 import {
   DEFAULT_POMODORO_PRESET,
   POMODORO_PRESETS,
@@ -26,24 +25,16 @@ function combineNotes(nextSteps = '', recap = '') {
 export default function ReentryPrompt({
   isOpen = false,
   surface = 'full',
-  promptKind = 'start',
-  stage = 'task-entry',
+  promptKind = 'resume-choice',
+  stage = 'resume-choice',
   strongActive = false,
   taskText = '',
   project = '',
-  projects = [],
   minutes = '25',
-  maxTaskLength = 96,
   resumeTaskName = '',
   resumeRecap = '',
   resumeNextSteps = '',
-  parkingLotItems = [],
-  historyItems = [],
-  selectedSourceId = '',
   taskPlan = null,
-  onTaskTextChange,
-  onProjectChange,
-  onCreateProject,
   onMinutesChange,
   onTaskPlanChange,
   onLayoutChange,
@@ -51,19 +42,14 @@ export default function ReentryPrompt({
   onStartSession,
   onSaveForLaterFromResume,
   onCompleteFromResume,
-  onSelectParkingLotItem,
-  onSelectHistorySession,
-  onOpenParkingLot,
-  onOpenSessionHistory,
   onSnooze,
   breakModeAvailable = false,
   onBackToBreakMode,
   onInteraction,
 }) {
-  const textareaRef = useRef(null);
   const minutesInputRef = useRef(null);
   const notesRef = useRef(null);
-  const previousStageRef = useRef(promptKind === 'resume-choice' ? 'resume-choice' : 'task-entry');
+  const previousStageRef = useRef('resume-choice');
   const resumeDraftSignatureRef = useRef('');
   const [resumeNotesDraft, setResumeNotesDraft] = useState('');
   const [pomodoroPresetId, setPomodoroPresetId] = useState(DEFAULT_POMODORO_PRESET.id);
@@ -78,15 +64,11 @@ export default function ReentryPrompt({
   const safeResumeRecap = typeof resumeRecap === 'string' ? resumeRecap : '';
   const safeResumeNextSteps = typeof resumeNextSteps === 'string' ? resumeNextSteps : '';
   const effectiveTaskName = (promptKind === 'resume-choice' ? safeResumeTaskName : trimmedTaskText) || 'Untitled task';
-  const canAdvance = trimmedTaskText.length > 0;
   const showBack = stage === 'start-chooser' || stage === 'save-for-later' || stage === 'snooze-options';
   const showCompleteFromResume = stage === 'save-for-later' && promptKind === 'resume-choice';
   const showDismiss = stage !== 'snooze-options' && !showCompleteFromResume;
   const showSnoozeAction = showDismiss && stage !== 'start-chooser';
   const showBackToBreakMode = breakModeAvailable && promptKind === 'resume-choice' && stage === 'resume-choice';
-  const showDashboard = surface === 'full' && promptKind === 'start' && stage === 'task-entry';
-  const safeParkingLotItems = Array.isArray(parkingLotItems) ? parkingLotItems : [];
-  const safeHistoryItems = Array.isArray(historyItems) ? historyItems : [];
   const noteInteraction = () => {
     onInteraction?.();
   };
@@ -111,14 +93,6 @@ export default function ReentryPrompt({
   useEffect(() => {
     if (!isOpen) return undefined;
     const timer = window.setTimeout(() => {
-      if (stage === 'task-entry') {
-        const input = textareaRef.current;
-        if (!input) return;
-        input.focus();
-        input.setSelectionRange(input.value.length, input.value.length);
-        return;
-      }
-
       if (stage === 'start-chooser') {
         const input = minutesInputRef.current;
         if (!input) return;
@@ -158,7 +132,7 @@ export default function ReentryPrompt({
   const handleBack = () => {
     noteInteraction();
     if (stage === 'start-chooser') {
-      onStageChange?.(promptKind === 'resume-choice' ? 'resume-choice' : 'task-entry');
+      onStageChange?.('resume-choice');
       return;
     }
 
@@ -168,18 +142,12 @@ export default function ReentryPrompt({
     }
 
     if (stage === 'snooze-options') {
-      const fallbackStage = promptKind === 'resume-choice' ? 'resume-choice' : 'task-entry';
+      const fallbackStage = 'resume-choice';
       const restoreStage = previousStageRef.current === 'snooze-options'
         ? fallbackStage
         : previousStageRef.current;
       onStageChange?.(restoreStage || fallbackStage);
     }
-  };
-
-  const handleAdvanceToChooser = () => {
-    if (!canAdvance) return;
-    noteInteraction();
-    onStageChange?.('start-chooser');
   };
 
   const handleStartTimed = () => {
@@ -225,71 +193,9 @@ export default function ReentryPrompt({
     });
   };
 
-  const openSnoozeOptions = () => {
-    noteInteraction();
-    onStageChange?.('snooze-options');
-  };
-
-  const renderSourcePanel = ({ title, count, items, emptyCopy, testId, onViewAll, onSelect }) => (
-    <article className="reentry-prompt__source-panel">
-      <header className="reentry-prompt__source-panel-header">
-        <div className="reentry-prompt__source-panel-title">
-          <span>{title}</span>
-          <span className="reentry-prompt__source-count">{count}</span>
-        </div>
-        <button
-          type="button"
-          className="reentry-prompt__source-view-all"
-          onClick={() => {
-            noteInteraction();
-            onViewAll?.();
-          }}
-          data-testid={testId}
-        >
-          View all
-        </button>
-      </header>
-      <div className="reentry-prompt__source-list">
-        {items.length ? items.map((item) => {
-          const sourceId = typeof item?.sourceId === 'string' ? item.sourceId : String(item?.id || item?.title || '');
-          const titleText = typeof item?.title === 'string' ? item.title : '';
-          const metaText = typeof item?.meta === 'string' ? item.meta : '';
-          const noteText = typeof item?.note === 'string' ? item.note : '';
-          const isSelected = sourceId && sourceId === selectedSourceId;
-
-          return (
-            <button
-              key={sourceId || titleText}
-              type="button"
-              className={`reentry-prompt__source-item${isSelected ? ' is-selected' : ''}`}
-              data-testid={item?.kind === 'up-next' ? 'reentry-up-next-task' : undefined}
-              onClick={() => {
-                noteInteraction();
-                onSelect?.(item);
-              }}
-            >
-              <span className="reentry-prompt__source-item-body">
-                <span className="reentry-prompt__source-item-title">{titleText}</span>
-                {metaText ? <span className="reentry-prompt__source-item-meta">{metaText}</span> : null}
-                {noteText ? <span className="reentry-prompt__source-item-note">{noteText}</span> : null}
-              </span>
-              <span className="reentry-prompt__source-item-arrow" aria-hidden="true">›</span>
-            </button>
-          );
-        }) : (
-          <div className="reentry-prompt__source-empty">
-            <span className="reentry-prompt__source-empty-mark" aria-hidden="true" />
-            <p>{emptyCopy}</p>
-          </div>
-        )}
-      </div>
-    </article>
-  );
-
   return (
-    <div className={`reentry-prompt reentry-prompt--${surface}${showDashboard ? ' reentry-prompt--dashboard' : ''}${strongActive ? ' reentry-prompt--attention' : ''}`}>
-      {!showDashboard ? (
-        <div className="reentry-prompt__header electron-no-drag">
+    <div className={`reentry-prompt reentry-prompt--${surface}${strongActive ? ' reentry-prompt--attention' : ''}`}>
+      <div className="reentry-prompt__header electron-no-drag">
           {showBack ? (
             <button type="button" className="reentry-prompt__header-btn" onClick={handleBack}>
               Back
@@ -331,170 +237,9 @@ export default function ReentryPrompt({
           ) : (
             <span className="reentry-prompt__header-spacer" aria-hidden="true" />
           )}
-        </div>
-      ) : null}
+      </div>
 
       <div className="reentry-prompt__body electron-no-drag">
-        {stage === 'task-entry' ? (
-          showDashboard ? (
-            <section className="reentry-prompt__step reentry-prompt__step--task-entry reentry-prompt__step--dashboard">
-              <div className="reentry-prompt__dashboard-head">
-                <h2 className="reentry-prompt__title">What&apos;s next?</h2>
-                <button
-                  type="button"
-                  className="reentry-prompt__header-btn reentry-prompt__dashboard-snooze"
-                  data-testid="reentry-snooze"
-                  onClick={openSnoozeOptions}
-                >
-                  Snooze
-                </button>
-              </div>
-
-              <div className="reentry-prompt__new-task-row">
-                <label className="reentry-prompt__new-task-label" htmlFor="reentry-dashboard-task">
-                  Start new task
-                </label>
-                <input
-                  id="reentry-dashboard-task"
-                  ref={textareaRef}
-                  className="reentry-prompt__new-task-input"
-                  data-testid="reentry-task-input"
-                  maxLength={maxTaskLength}
-                  value={safeTaskText}
-                  onFocus={noteInteraction}
-                  onChange={(event) => {
-                    noteInteraction();
-                    onTaskTextChange?.(event.target.value);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key !== 'Enter' || !canAdvance) return;
-                    event.preventDefault();
-                    handleAdvanceToChooser();
-                  }}
-                  placeholder=""
-                />
-                <button
-                  type="button"
-                  className="reentry-prompt__btn reentry-prompt__btn--primary reentry-prompt__new-task-next"
-                  onClick={handleAdvanceToChooser}
-                  disabled={!canAdvance}
-                >
-                  Next
-                </button>
-              </div>
-              <ProjectField
-                inputId="reentry-dashboard-project"
-                className="reentry-prompt__project-field"
-                value={safeProject}
-                projects={projects}
-                onFocus={noteInteraction}
-                onChange={(nextProject) => {
-                  noteInteraction();
-                  onProjectChange?.(nextProject);
-                }}
-                onCreateProject={(nextProject) => {
-                  noteInteraction();
-                  onCreateProject?.(nextProject);
-                }}
-              />
-
-              <div className="reentry-prompt__source-stack">
-                {renderSourcePanel({
-                  title: 'To-Do',
-                  count: safeHistoryItems.length,
-                  items: safeHistoryItems,
-                  emptyCopy: 'No saved work to pick up yet.',
-                  testId: 'reentry-open-history',
-                  onViewAll: onOpenSessionHistory,
-                  onSelect: onSelectHistorySession,
-                })}
-                {renderSourcePanel({
-                  title: 'Parking Lot',
-                  count: safeParkingLotItems.length,
-                  items: safeParkingLotItems,
-                  emptyCopy: 'Nothing parked right now.',
-                  testId: 'reentry-open-parking',
-                  onViewAll: onOpenParkingLot,
-                  onSelect: onSelectParkingLotItem,
-                })}
-              </div>
-            </section>
-          ) : (
-            <section className="reentry-prompt__step reentry-prompt__step--task-entry">
-              <h2 className="reentry-prompt__title">What&apos;s next?</h2>
-              <p className="reentry-prompt__copy">Start something new, or pick up saved work.</p>
-              <textarea
-                ref={textareaRef}
-                className="reentry-prompt__textarea"
-                data-testid="reentry-task-input"
-                rows={2}
-                maxLength={maxTaskLength}
-                value={safeTaskText}
-                onFocus={noteInteraction}
-                onChange={(event) => {
-                  noteInteraction();
-                  onTaskTextChange?.(event.target.value);
-                }}
-                onKeyDown={(event) => {
-                  if (event.key !== 'Enter' || event.shiftKey || !canAdvance) return;
-                  event.preventDefault();
-                  handleAdvanceToChooser();
-                }}
-                placeholder="What are we focusing on next?"
-              />
-              <ProjectField
-                inputId="reentry-project"
-                className="reentry-prompt__project-field"
-                value={safeProject}
-                projects={projects}
-                onFocus={noteInteraction}
-                onChange={(nextProject) => {
-                  noteInteraction();
-                  onProjectChange?.(nextProject);
-                }}
-                onCreateProject={(nextProject) => {
-                  noteInteraction();
-                  onCreateProject?.(nextProject);
-                }}
-              />
-              <div className="reentry-prompt__source-row">
-                <button
-                  type="button"
-                  className="reentry-prompt__btn reentry-prompt__btn--ghost reentry-prompt__btn--shortcut"
-                  onClick={() => {
-                    noteInteraction();
-                    onOpenParkingLot?.();
-                  }}
-                  data-testid="reentry-open-parking"
-                >
-                  Parking Lot
-                </button>
-                <button
-                  type="button"
-                  className="reentry-prompt__btn reentry-prompt__btn--ghost reentry-prompt__btn--shortcut"
-                  onClick={() => {
-                    noteInteraction();
-                    onOpenSessionHistory?.();
-                  }}
-                  data-testid="reentry-open-history"
-                >
-                  To-Do
-                </button>
-              </div>
-              <div className="reentry-prompt__actions">
-                <button
-                  type="button"
-                  className="reentry-prompt__btn reentry-prompt__btn--primary"
-                  onClick={handleAdvanceToChooser}
-                  disabled={!canAdvance}
-                >
-                  Next
-                </button>
-              </div>
-            </section>
-          )
-        ) : null}
-
         {stage === 'resume-choice' ? (
           <section className="reentry-prompt__step reentry-prompt__step--resume-choice">
             <h2 className="reentry-prompt__title">Ready to resume?</h2>

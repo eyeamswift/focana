@@ -55,7 +55,11 @@ let floatingBreakState = {
 let floatingBreakPeekUntil = 0;
 let floatingPromptStage = 'task-entry';
 let dndExpiryTimer = null;
-const updater = createUpdaterService({ app, Notification });
+const updater = createUpdaterService({
+  app,
+  Notification,
+  isAutomaticCheckAllowed: () => !Boolean(store.get('timerState', {})?.isRunning),
+});
 const licenseService = createLicenseService({ app, store });
 const feedbackSyncService = createFeedbackSyncService({ store });
 const focusLedgerSyncService = createFocusLedgerSyncService({ store });
@@ -100,7 +104,7 @@ const FLOATING_BREAK_PEEK_MS = 3200;
 const FLOATING_PROMPT_WIDTH = 420;
 const FLOATING_CORNER_MARGIN = 12;
 const FLOATING_PROMPT_STAGE_HEIGHTS = {
-  'task-entry': 372,
+  'task-entry': 178,
   'start-chooser': 468,
   'resume-choice': 276,
   'snooze-options': 378,
@@ -1727,6 +1731,7 @@ function handleSystemResume() {
   pendingSystemResumeSyncTimer = setTimeout(() => {
     pendingSystemResumeSyncTimer = null;
     syncPausedSessionAfterResume();
+    void updater.requestAutomaticCheck('wake');
   }, 150);
 }
 
@@ -1739,6 +1744,7 @@ function handleSystemUnlockScreen() {
   if (!updatePendingSystemEntrySource('wake-login')) {
     beginSystemEntry('wake-login', { focusFloating: false });
   }
+  void updater.requestAutomaticCheck('wake');
 }
 
 function getFloatingWindowState() {
@@ -2366,6 +2372,11 @@ ipcMain.handle('updates:install', () => {
   return updater.quitAndInstall();
 });
 
+ipcMain.handle('updates:e2e-get-debug-state', () => {
+  if (!isE2E) return null;
+  return updater.getDebugState();
+});
+
 ipcMain.handle('app:get-runtime-info', () => {
   return licenseService.getRuntimeInfo();
 });
@@ -2682,7 +2693,12 @@ ipcMain.handle('store-get', (_event, key) => {
 ipcMain.handle('store-set', (_event, key, value) => {
   const safeKey = validateStoreKey(key);
   const safeValue = sanitizeStoreValue(safeKey, value);
+  const previousTimerState = safeKey === 'timerState' ? store.get('timerState', {}) : null;
   store.set(safeKey, safeValue);
+
+  if (safeKey === 'timerState' && previousTimerState?.isRunning && !safeValue?.isRunning) {
+    void updater.requestSessionBoundaryCheck();
+  }
 
   if (safeKey === 'settings' && safeValue && safeValue.shortcutsEnabled === false) {
     unregisterAll();
@@ -3075,6 +3091,7 @@ app.on('will-quit', () => {
 app.on('activate', () => {
   feedbackSyncService.requestSync('app-activate');
   focusLedgerSyncService.requestSync('app-activate');
+  void updater.requestAutomaticCheck('activation');
   if (mainWindow === null) {
     createWindow();
     return;

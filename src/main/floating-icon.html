@@ -700,20 +700,9 @@
         </div>
         <div class="prompt-body">
           <section id="prompt-step-start" class="prompt-step" data-stage="task-entry">
-            <h2 id="prompt-title" class="prompt-title">What's next?</h2>
-            <p class="prompt-copy">Start something new, or pick up saved work.</p>
-            <textarea
-              id="prompt-task-input"
-              class="prompt-textarea"
-              rows="2"
-              placeholder="What are we focusing on next?"
-            ></textarea>
-            <div class="prompt-source-row">
-              <button id="prompt-open-parking-btn" class="prompt-btn prompt-btn--ghost prompt-btn--shortcut" type="button">Parking Lot</button>
-              <button id="prompt-open-history-btn" class="prompt-btn prompt-btn--ghost prompt-btn--shortcut" type="button">To-Do</button>
-            </div>
+            <h2 id="prompt-title" class="prompt-title">Ready to focus?</h2>
             <div class="prompt-actions">
-              <button id="prompt-task-next-btn" class="prompt-btn prompt-btn--primary" type="button">Next</button>
+              <button id="prompt-task-next-btn" class="prompt-btn prompt-btn--primary" type="button">Open Focana</button>
             </div>
           </section>
 
@@ -799,10 +788,7 @@
       const promptResumeStep = document.getElementById('prompt-step-resume');
       const promptChooserStep = document.getElementById('prompt-step-chooser');
       const promptSnoozeStep = document.getElementById('prompt-step-snooze');
-      const promptTaskInput = document.getElementById('prompt-task-input');
       const promptTaskNextButton = document.getElementById('prompt-task-next-btn');
-      const promptOpenParkingButton = document.getElementById('prompt-open-parking-btn');
-      const promptOpenHistoryButton = document.getElementById('prompt-open-history-btn');
       const promptResumeTaskName = document.getElementById('prompt-resume-task-name');
       const promptChooserTaskValue = document.getElementById('prompt-chooser-task-value');
       const promptMinutesInput = document.getElementById('prompt-minutes-input');
@@ -949,8 +935,7 @@
       function focusPromptField(stage) {
         requestAnimationFrame(() => {
           if (stage === 'task-entry') {
-            promptTaskInput.focus();
-            promptTaskInput.setSelectionRange(promptTaskInput.value.length, promptTaskInput.value.length);
+            promptTaskNextButton.focus();
             return;
           }
           if (stage === 'start-chooser') {
@@ -967,7 +952,6 @@
         promptChooserStep.classList.toggle('is-active', currentPromptStage === 'start-chooser');
         promptSnoozeStep.classList.toggle('is-active', currentPromptStage === 'snooze-options');
 
-        promptTaskInput.value = localTaskText;
         promptMinutesInput.value = localMinutes;
         promptPomodoroWorkInput.value = localPomodoroWorkMinutes;
         promptPomodoroBreakInput.value = localPomodoroBreakMinutes;
@@ -976,8 +960,6 @@
           ? currentResumeTaskName
           : localTaskText).trim() || 'Untitled task';
 
-        const trimmedTask = localTaskText.trim();
-        promptTaskNextButton.disabled = trimmedTask.length === 0;
         const canGoBack = currentPromptStage === 'start-chooser' || currentPromptStage === 'snooze-options';
         const showBackToBreakMode = currentBreakModeAvailable
           && currentPromptKind === 'resume-choice'
@@ -1272,34 +1254,8 @@
         getFloatingAPI()?.timerAction?.('addTime');
       });
 
-      promptTaskInput.addEventListener('input', () => {
-        localTaskText = promptTaskInput.value;
-        renderPrompt();
-      });
-
-      promptTaskInput.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter' && !event.shiftKey) {
-          const trimmedTask = promptTaskInput.value.trim();
-          if (!trimmedTask) return;
-          event.preventDefault();
-          localTaskText = promptTaskInput.value;
-          setPromptStage('start-chooser');
-        }
-      });
-
       promptTaskNextButton.addEventListener('click', () => {
-        const trimmedTask = promptTaskInput.value.trim();
-        if (!trimmedTask) return;
-        localTaskText = promptTaskInput.value;
-        setPromptStage('start-chooser');
-      });
-
-      promptOpenParkingButton.addEventListener('click', () => {
-        emitReentryAction('open-parking');
-      });
-
-      promptOpenHistoryButton.addEventListener('click', () => {
-        emitReentryAction('open-history');
+        emitReentryAction('open-composer');
       });
 
       promptResumeButton.addEventListener('click', () => {

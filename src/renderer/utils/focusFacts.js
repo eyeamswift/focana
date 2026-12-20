@@ -22,7 +22,7 @@ export const FOCUS_FACTS = [
   },
   {
     id: 'environment-reduces-signals',
-    text: 'Reducing competing visual signals—and keeping one priority visible—can make the intended task easier to rediscover.',
+    text: 'Reducing competing visual signals while keeping one priority visible can make the intended task easier to rediscover.',
     articleSlug: 'out-of-sight-out-of-mind-adhd',
     articleTitle: 'Out of Sight, Out of Mind: Why ADHD Brains Need Visible Focus Tools',
     sourceLabel: 'Focana guide · sourced reading',

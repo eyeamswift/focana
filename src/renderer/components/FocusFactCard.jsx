@@ -55,15 +55,14 @@ export default function FocusFactCard({
     try {
       await onEmailArticle?.(normalizedEmail);
       setEmailStage('sent');
-    } catch (requestError) {
+    } catch (_) {
       setEmailStage('error');
-      setError(requestError?.message || 'That email did not go through. You can try again.');
+      setError('That email did not go through. You can try again.');
     }
   };
 
   return (
     <section className="focus-fact-card" role="region" aria-labelledby="focus-fact-title" data-testid="focus-fact-card">
-      <div className="focus-fact-card__eyebrow">A little something for after focus</div>
       <h2 id="focus-fact-title" className="focus-fact-card__title">Focus Fact</h2>
       <p className="focus-fact-card__fact">{fact.text}</p>
       <button

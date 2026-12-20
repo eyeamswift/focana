@@ -39,6 +39,7 @@ module.exports = {
     'src/main',
     'src/assets',
     'scripts',
+    '!scripts/analytics-report.js',
     '!scripts/packaged-smoke.js',
     '!scripts/ship-smoke.sh',
     '!reference',

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, Check, ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { ArrowUpRight, Check, ChevronDown, Plus, Trash2 } from 'lucide-react';
 import { Checkbox } from './ui/Checkbox';
 import { Button } from './ui/Button';
 import FocusHeroCard from './FocusHeroCard';
@@ -413,33 +413,5 @@ export default function RunningTaskPlan({
         </div>
       ) : null}
     </div>
-  );
-}
-
-export function TaskPlanTransitionPrompt({
-  completedTask,
-  nextTask,
-  onContinue,
-  onTakeBreak,
-  onSaveLater,
-}) {
-  return (
-    <section className="task-plan-transition electron-no-drag" data-testid="task-plan-transition">
-      <div className="task-plan-transition__eyebrow">Nice work</div>
-      <h2>{completedTask || 'This task'} is done.</h2>
-      <p>Next up: <strong>{nextTask || 'your next task'}</strong></p>
-      <div className="task-plan-transition__actions">
-        <Button type="button" onClick={onContinue} data-testid="task-plan-continue-next">
-          Continue with {nextTask}
-          <ChevronRight size={16} />
-        </Button>
-        <Button type="button" variant="outline" onClick={onTakeBreak}>
-          Take a break
-        </Button>
-        <Button type="button" variant="outline" onClick={onSaveLater}>
-          Save and continue later
-        </Button>
-      </div>
-    </section>
   );
 }

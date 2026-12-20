@@ -1,5 +1,25 @@
 [
   {
+    "version": "2.4.12",
+    "publishedAt": "2026-12-20",
+    "displayDate": "Sunday, December 20, 2026",
+    "summary": "Focana 2.4.12 simplifies the start of every focus session, makes saved work easier to manage, and improves update reliability.",
+    "improvements": [
+      "One consistent task-entry screen welcomes you with ‘Where are we focusing first?’ and asks ‘Where are we focusing next?’ when you return for another task.",
+      "To-Do now includes unfinished queued tasks alongside saved work. Start a queued task directly or confirm its removal using the trash icon.",
+      "Floating reminders offer a simple Open Focana action or Snooze, while unfinished sessions retain their dedicated resume prompt.",
+      "Focana now checks quietly for updates at restrained intervals and after app activation or system wake, while deferring checks during active focus sessions.",
+      "Downloaded updates remain available through a persistent Restart to Update action and become prominent at a natural stopping point.",
+      "Focus Facts now use a calmer, streamlined card with concise fact copy after eligible completed sessions.",
+      "Release operators can generate a privacy-safe usage report from opt-in Focus Ledger activity, with session feedback clearly labeled as a lower-bound fallback."
+    ],
+    "fixes": [
+      "Starting a session now moves into compact mode as one visually atomic transition without flashing intermediate full-size screens.",
+      "Task completion, idle reminders, and reopening after waking your computer return to the same task composer whenever there is no active task to resume.",
+      "Queued task titles and details stay within their rows, and deleting a queued task preserves its completed parent session and remaining follow-ups."
+    ]
+  },
+  {
     "version": "2.4.11",
     "publishedAt": "2026-08-29",
     "displayDate": "Saturday, August 29, 2026",

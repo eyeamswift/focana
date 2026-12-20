@@ -38,6 +38,9 @@ export default function HistoryModal({
   onPreviewTask,
   onDeleteSession,
   onDeleteSessions,
+  queuedItems = [],
+  onUseQueuedTask,
+  onDeleteQueuedTask,
 }) {
   const [currentPage, setCurrentPage] = useState(0);
   const [selectedIds, setSelectedIds] = useState([]);
@@ -54,10 +57,13 @@ export default function HistoryModal({
 
   const allowReuseActions = !showSessionRecords || activeTab !== 'completed';
   const allowRestoreActions = showSessionRecords && (activeTab === 'completed' || activeTab === 'discarded');
-  const totalPages = Math.max(1, Math.ceil(filteredSessions.length / ITEMS_PER_PAGE));
+  const visibleItems = useMemo(() => showSessionRecords
+    ? filteredSessions
+    : [...queuedItems, ...filteredSessions], [filteredSessions, queuedItems, showSessionRecords]);
+  const totalPages = Math.max(1, Math.ceil(visibleItems.length / ITEMS_PER_PAGE));
   const startIndex = currentPage * ITEMS_PER_PAGE;
-  const paginatedSessions = filteredSessions.slice(startIndex, startIndex + ITEMS_PER_PAGE);
-  const pageSessionIds = paginatedSessions.map((session) => session.id);
+  const paginatedSessions = visibleItems.slice(startIndex, startIndex + ITEMS_PER_PAGE);
+  const pageSessionIds = paginatedSessions.filter((session) => session?.kind !== 'up-next').map((session) => session.id);
   const allOnPageSelected = pageSessionIds.length > 0 && pageSessionIds.every((id) => selectedIds.includes(id));
 
   useEffect(() => {
@@ -76,10 +82,10 @@ export default function HistoryModal({
   }, [activeTab, showSessionRecords]);
 
   useEffect(() => {
-    const maxPage = Math.max(0, Math.ceil(filteredSessions.length / ITEMS_PER_PAGE) - 1);
+    const maxPage = Math.max(0, totalPages - 1);
     setCurrentPage((prev) => Math.min(prev, maxPage));
     setSelectedIds((prev) => prev.filter((id) => filteredSessions.some((session) => session.id === id)));
-  }, [filteredSessions]);
+  }, [filteredSessions, totalPages]);
 
   const handleUseAndClose = (session) => {
     onUseTask(session);
@@ -128,6 +134,11 @@ export default function HistoryModal({
   };
 
   const handleConfirmDelete = async () => {
+    if (pendingDelete?.type === 'queued') {
+      await onDeleteQueuedTask?.(pendingDelete.item);
+      setPendingDelete(null);
+      return;
+    }
     if (!pendingDelete?.ids?.length) {
       setPendingDelete(null);
       return;
@@ -165,7 +176,7 @@ export default function HistoryModal({
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', lineHeight: 1.45, marginTop: '0.35rem' }}>
               {showSessionRecords
                 ? 'Completed and discarded sessions stay here for recovery.'
-                : 'Saved work you can pick up without starting from scratch.'}
+                : 'Queued tasks and saved work, ready when you are.'}
             </p>
           </DialogHeader>
 
@@ -181,6 +192,32 @@ export default function HistoryModal({
 
           <div className="space-y-3" style={{ padding: '1rem 0', minHeight: 250 }}>
             {paginatedSessions.length > 0 ? paginatedSessions.map((session) => {
+              if (session.kind === 'up-next') {
+                return (
+                  <div key={session.id} className="history-queued-task" data-testid="todo-queued-task">
+                    <button
+                      type="button"
+                      className="history-queued-task__start"
+                      title={[session.title, session.note].filter(Boolean).join(' · ')}
+                      onClick={() => onUseQueuedTask?.(session)}
+                    >
+                      <span className="history-queued-task__body">
+                        <span className="history-queued-task__title">{session.title}</span>
+                        <span className="history-queued-task__detail">Up next{session.note && ` · ${session.note}`}</span>
+                      </span>
+                      <ChevronsRight size={20} aria-hidden="true" />
+                    </button>
+                    <Button
+                      aria-label={`Delete ${session.title}`}
+                      size="icon"
+                      variant="ghost"
+                      onClick={() => setPendingDelete({ type: 'queued', item: session, label: session.title })}
+                    >
+                      <Trash2 size={16} aria-hidden="true" />
+                    </Button>
+                  </div>
+                );
+              }
               const hasNotes = getNormalizedNotes(session).length > 0;
 
               return (
@@ -315,11 +352,12 @@ export default function HistoryModal({
               <Button variant="outline" onClick={handleToggleSessionRecords}>
                 {showSessionRecords ? 'Back to To-Do' : 'Session records'}
               </Button>
-              {filteredSessions.length > 0 && (
-                <>
-                  <Button variant="outline" onClick={handleToggleSelectPage}>
-                    {allOnPageSelected ? 'Unselect Page' : 'Select Page'}
-                  </Button>
+              {pageSessionIds.length > 0 && (
+                <Button variant="outline" onClick={handleToggleSelectPage}>
+                  {allOnPageSelected ? 'Unselect Page' : 'Select Page'}
+                </Button>
+              )}
+              {(pageSessionIds.length > 0 || selectedIds.length > 0) && (
                   <Button
                     variant="outline"
                     onClick={handleDeleteSelected}
@@ -328,9 +366,8 @@ export default function HistoryModal({
                   >
                     Delete Selected{selectedIds.length > 0 ? ` (${selectedIds.length})` : ''}
                   </Button>
-                </>
               )}
-              {filteredSessions.length > ITEMS_PER_PAGE && (
+              {visibleItems.length > ITEMS_PER_PAGE && (
                 <>
                   <Button variant="outline" size="icon" onClick={() => setCurrentPage((p) => Math.max(p - 1, 0))} disabled={currentPage === 0}>
                     <ChevronLeft style={{ width: 16, height: 16 }} />
@@ -352,21 +389,23 @@ export default function HistoryModal({
       </Dialog>
 
       <Dialog open={pendingDelete !== null} onOpenChange={(open) => { if (!open) setPendingDelete(null); }}>
-        <DialogContent style={{ background: 'var(--bg-surface)', borderColor: 'var(--brand-action)', maxWidth: '26rem' }}>
+        <DialogContent role="alertdialog" aria-modal="true" aria-label={pendingDelete?.type === 'queued' ? 'Delete task?' : 'Delete session?'} style={{ background: 'var(--bg-surface)', borderColor: 'var(--brand-action)', maxWidth: '26rem' }}>
           <DialogHeader>
-            <DialogTitle>Delete session?</DialogTitle>
+            <DialogTitle>{pendingDelete?.type === 'queued' ? 'Delete task?' : 'Delete session?'}</DialogTitle>
           </DialogHeader>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', lineHeight: 1.5 }}>
-            {pendingDelete?.type === 'bulk'
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', lineHeight: 1.5, overflowWrap: 'anywhere' }}>
+            {pendingDelete?.type === 'queued'
+              ? `Are you sure you want to delete “${pendingDelete.label}”? This cannot be undone.`
+              : pendingDelete?.type === 'bulk'
               ? `This will permanently delete ${pendingDelete.label}.`
               : `This will permanently delete "${pendingDelete?.label || 'this session'}".`}
           </p>
           <DialogFooter style={{ marginTop: '1rem', justifyContent: 'flex-end', gap: '0.5rem' }}>
-            <Button variant="outline" onClick={() => setPendingDelete(null)} style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}>
+            <Button autoFocus variant="outline" onClick={() => setPendingDelete(null)} style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}>
               Cancel
             </Button>
             <Button onClick={handleConfirmDelete} style={{ background: 'var(--error)', color: 'white' }}>
-              {pendingDelete?.type === 'bulk' ? 'Delete Sessions' : 'Delete Session'}
+              {pendingDelete?.type === 'queued' ? 'Delete task' : pendingDelete?.type === 'bulk' ? 'Delete Sessions' : 'Delete Session'}
             </Button>
           </DialogFooter>
         </DialogContent>

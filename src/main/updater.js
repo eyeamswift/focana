@@ -79,6 +79,11 @@ function buildUpdateInfo(version) {
   };
 }
 
+function readNonNegativeDelay(envName, fallbackMs) {
+  const parsed = Number.parseInt(String(process.env[envName] || '').trim(), 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallbackMs;
+}
+
 class MockUpdater extends EventEmitter {
   constructor({ scenario = 'none', version = '9.9.9' } = {}) {
     super();
@@ -86,11 +91,16 @@ class MockUpdater extends EventEmitter {
     this.autoInstallOnAppQuit = true;
     this.scenario = scenario;
     this.version = version;
+    this.checkCount = 0;
   }
 
   async checkForUpdates() {
+    this.checkCount += 1;
     this.emit('checking-for-update');
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(
+      resolve,
+      readNonNegativeDelay('FOCANA_E2E_UPDATER_CHECK_DELAY_MS', 20),
+    ));
 
     if (this.scenario === 'error') {
       const error = new Error('Mock updater failed');
@@ -98,7 +108,11 @@ class MockUpdater extends EventEmitter {
       throw error;
     }
 
-    if (this.scenario === 'available' || this.scenario === 'available-then-error') {
+    const updateAvailable = this.scenario === 'available'
+      || this.scenario === 'available-then-error'
+      || (this.scenario === 'available-after-first' && this.checkCount > 1);
+
+    if (updateAvailable) {
       const updateInfo = buildUpdateInfo(this.version);
       this.emit('update-available', updateInfo);
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -147,7 +161,7 @@ function getUserFacingUpdateError(error) {
   return 'Could not check for updates.';
 }
 
-function createUpdaterService({ app, Notification }) {
+function createUpdaterService({ app, Notification, isAutomaticCheckAllowed = () => true }) {
   const appVersion = app.getVersion();
   const mockScenario = process.env.FOCANA_E2E_UPDATER_SCENARIO || '';
   const runningFromMountedVolume = isMacAppRunningFromMountedVolume(app);
@@ -164,9 +178,18 @@ function createUpdaterService({ app, Notification }) {
       };
   let mainWindow = null;
   let startupCheckTimer = null;
+  let periodicCheckTimer = null;
   let startupCheckScheduled = false;
   let checkPromise = null;
   let lastNotifiedVersion = null;
+  let lastAutomaticCheckAt = 0;
+  let automaticRequestCount = 0;
+  let checkInvocationCount = 0;
+  let deferredAutomaticSource = null;
+  const startupCheckDelayMs = readNonNegativeDelay('FOCANA_UPDATE_STARTUP_DELAY_MS', 1500);
+  const periodicCheckIntervalMs = readNonNegativeDelay('FOCANA_UPDATE_INTERVAL_MS', 6 * 60 * 60 * 1000);
+  const automaticCheckMinIntervalMs = readNonNegativeDelay('FOCANA_UPDATE_MIN_INTERVAL_MS', 30 * 60 * 1000);
+  const automaticChecksDisabled = process.env.FOCANA_DISABLE_AUTO_UPDATES === '1';
 
   const updater = supported
     ? (mockScenario
@@ -232,7 +255,7 @@ function createUpdaterService({ app, Notification }) {
     }
   }
 
-  async function checkForUpdates({ userInitiated = false } = {}) {
+  async function checkForUpdates({ userInitiated = false, source = null } = {}) {
     if (!supported || !updater) {
       return getState();
     }
@@ -246,16 +269,22 @@ function createUpdaterService({ app, Notification }) {
     }
 
     const lastCheckedAt = new Date().toISOString();
+    const checkSource = userInitiated
+      ? 'manual'
+      : (typeof source === 'string' && source.trim() ? source.trim() : 'startup');
     setState({
       status: 'checking',
       error: null,
       downloadPercent: null,
       lastCheckedAt,
-      lastCheckSource: userInitiated ? 'manual' : 'startup',
+      lastCheckSource: checkSource,
     });
 
     checkPromise = Promise.resolve()
-      .then(() => updater.checkForUpdates())
+      .then(() => {
+        checkInvocationCount += 1;
+        return updater.checkForUpdates();
+      })
       .then(() => getState())
       .catch((error) => {
         console.error('Update check failed:', error);
@@ -287,6 +316,44 @@ function createUpdaterService({ app, Notification }) {
     return checkPromise;
   }
 
+  function requestAutomaticCheck(source = 'periodic') {
+    if (!supported || !updater || automaticChecksDisabled) {
+      return Promise.resolve(getState());
+    }
+
+    automaticRequestCount += 1;
+    if (currentState.status === 'downloaded' || currentState.status === 'installing') {
+      deferredAutomaticSource = null;
+      return Promise.resolve(getState());
+    }
+
+    let allowed = true;
+    try {
+      allowed = isAutomaticCheckAllowed() !== false;
+    } catch (error) {
+      console.warn('Could not determine whether an automatic update check is safe:', error);
+    }
+
+    if (!allowed) {
+      deferredAutomaticSource = source;
+      return Promise.resolve(getState());
+    }
+
+    const now = Date.now();
+    if (lastAutomaticCheckAt > 0 && now - lastAutomaticCheckAt < automaticCheckMinIntervalMs) {
+      return checkPromise || Promise.resolve(getState());
+    }
+
+    deferredAutomaticSource = null;
+    lastAutomaticCheckAt = now;
+    return checkForUpdates({ source });
+  }
+
+  function requestSessionBoundaryCheck() {
+    if (!deferredAutomaticSource) return Promise.resolve(getState());
+    return requestAutomaticCheck('session-boundary');
+  }
+
   async function quitAndInstall() {
     if (!supported || !updater || currentState.status !== 'downloaded') {
       return false;
@@ -301,15 +368,21 @@ function createUpdaterService({ app, Notification }) {
   }
 
   function start() {
-    if (!supported || !updater || startupCheckScheduled || process.env.FOCANA_DISABLE_AUTO_UPDATES === '1') {
+    if (!supported || !updater || startupCheckScheduled || automaticChecksDisabled) {
       return;
     }
 
     startupCheckScheduled = true;
     startupCheckTimer = setTimeout(() => {
       startupCheckTimer = null;
-      void checkForUpdates({ userInitiated: false });
-    }, 1500);
+      void requestAutomaticCheck('startup');
+    }, startupCheckDelayMs);
+
+    if (periodicCheckIntervalMs > 0) {
+      periodicCheckTimer = setInterval(() => {
+        void requestAutomaticCheck('periodic');
+      }, periodicCheckIntervalMs);
+    }
   }
 
   if (updater) {
@@ -422,12 +495,27 @@ function createUpdaterService({ app, Notification }) {
     attachWindow,
     checkForUpdates,
     getState,
+    getDebugState() {
+      return {
+        automaticRequestCount,
+        checkInvocationCount,
+        checkInFlight: Boolean(checkPromise),
+        deferredAutomaticSource,
+        lastAutomaticCheckAt,
+      };
+    },
     quitAndInstall,
+    requestAutomaticCheck,
+    requestSessionBoundaryCheck,
     start,
     stop() {
       if (startupCheckTimer) {
         clearTimeout(startupCheckTimer);
         startupCheckTimer = null;
+      }
+      if (periodicCheckTimer) {
+        clearInterval(periodicCheckTimer);
+        periodicCheckTimer = null;
       }
     },
   };

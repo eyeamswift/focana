@@ -8,7 +8,7 @@ const APP_VERSION = JSON.parse(
   fs.readFileSync(path.join(APP_ROOT, 'package.json'), 'utf8')
 ).version;
 const TASK_INPUT_SELECTOR = '[data-testid="task-input"]';
-const REENTRY_TASK_INPUT_SELECTOR = '[data-testid="reentry-task-input"]';
+const REENTRY_TASK_INPUT_SELECTOR = TASK_INPUT_SELECTOR;
 const TASK_INPUT_MAX_LENGTH = 96;
 const SELECT_ALL_SHORTCUT = process.platform === 'darwin' ? 'Meta+A' : 'Control+A';
 const RUNNING_TASK_SELECTOR = '.focus-hero__task';
@@ -159,6 +159,52 @@ async function captureCompactStateScreenshot(page, fileName) {
   await page.screenshot({
     path: path.join(COMPACT_STATE_AUDIT_DIR, fileName),
     animations: 'disabled',
+  });
+}
+
+async function installCompactEntryPaintObserver(page) {
+  await page.evaluate(() => {
+    window.__focanaCompactEntryPaintSamples = [];
+    window.__focanaCompactEntryPaintObserver?.disconnect?.();
+
+    const sample = (source) => {
+      const container = document.querySelector('.app-container');
+      if (!container) return;
+      window.__focanaCompactEntryPaintSamples.push({
+        source,
+        mode: document.documentElement.getAttribute('data-window-mode'),
+        width: window.innerWidth,
+        height: window.innerHeight,
+        transitioning: container.classList.contains('app-container--transitioning')
+          || container.classList.contains('pill-mode--transitioning'),
+        opacity: Number.parseFloat(window.getComputedStyle(container).opacity),
+      });
+    };
+
+    const observer = new MutationObserver(() => sample('mutation'));
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-window-mode'],
+      childList: true,
+      subtree: true,
+    });
+    window.__focanaCompactEntryPaintObserver = observer;
+    sample('installed');
+  });
+}
+
+async function readUpdaterDebugState(page) {
+  return page.evaluate(() => window.electronAPI.e2eGetUpdaterDebugState());
+}
+
+function captureRendererErrors(page, errors) {
+  page.on('pageerror', (error) => {
+    errors.push(`pageerror: ${error.message}`);
+  });
+  page.on('console', (message) => {
+    if (message.type() === 'error') {
+      errors.push(`console: ${message.text()}`);
+    }
   });
 }
 
@@ -694,14 +740,12 @@ async function continuePastFocusFactIfPresent(page) {
 
 async function expectWhatsNextPrompt(page) {
   await continuePastFocusFactIfPresent(page);
-  await expect(page.getByRole('heading', { name: "What's next?" })).toBeVisible();
-  await expect(page.locator(REENTRY_TASK_INPUT_SELECTOR)).toBeVisible();
-  await expect(page.getByText('Start new task')).toBeVisible();
-  await expect(page.locator('.reentry-prompt__source-panel-title').filter({ hasText: 'Parking Lot' })).toBeVisible();
-  await expect(page.locator('.reentry-prompt__source-panel-title').filter({ hasText: 'To-Do' })).toBeVisible();
-  const nextButton = page.getByRole('button', { name: 'Next', exact: true });
-  await expect(nextButton).toBeVisible();
-  await expectLocatorFullyInViewport(nextButton);
+  await expect(page.locator(TASK_INPUT_SELECTOR)).toBeVisible();
+  await expect(page.locator(TASK_INPUT_SELECTOR)).toHaveAttribute('placeholder', 'Where are we focusing next?');
+  await expect(page.locator('.reentry-prompt')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Open To-Do', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open Parking Lot', exact: true })).toBeVisible();
+  await expectLocatorFullyInViewport(page.locator(TASK_INPUT_SELECTOR));
 }
 
 async function expectLocatorFullyInViewport(locator, { bottomPadding = 8 } = {}) {
@@ -1142,6 +1186,153 @@ test('manual update check reports when the app is already current', async () => 
   }
 });
 
+test('long-running app discovers an update on a restrained periodic check', async () => {
+  const { page, cleanup } = await launchApp({
+    extraEnv: {
+      FOCANA_E2E_UPDATER_SCENARIO: 'available-after-first',
+      FOCANA_E2E_UPDATER_VERSION: '2.4.12',
+      FOCANA_UPDATE_STARTUP_DELAY_MS: '0',
+      FOCANA_UPDATE_INTERVAL_MS: '120',
+      FOCANA_UPDATE_MIN_INTERVAL_MS: '0',
+    },
+  });
+
+  try {
+    await expect.poll(async () => (await readUpdaterDebugState(page))?.checkInvocationCount, {
+      timeout: 7000,
+    }).toBeGreaterThanOrEqual(2);
+    await expect.poll(async () => {
+      const state = await page.evaluate(() => window.electronAPI.getUpdateState());
+      return `${state?.status}:${state?.lastCheckSource}`;
+    }).toBe('downloaded:periodic');
+    await expect(page.getByText('Focana 2.4.12 is downloaded and ready.')).toBeVisible();
+    await captureCompactStateScreenshot(page, 'update-ready-periodic-idle.png');
+  } finally {
+    await cleanup();
+  }
+});
+
+test('activation and wake checks are rate-limited and never overlap', async () => {
+  const { electronApp, page, cleanup } = await launchApp({
+    extraEnv: {
+      FOCANA_E2E_UPDATER_SCENARIO: 'none',
+      FOCANA_UPDATE_STARTUP_DELAY_MS: '600000',
+      FOCANA_UPDATE_INTERVAL_MS: '600000',
+      FOCANA_UPDATE_MIN_INTERVAL_MS: '1000',
+      FOCANA_E2E_UPDATER_CHECK_DELAY_MS: '120',
+    },
+  });
+
+  try {
+    await electronApp.evaluate(({ app }) => {
+      app.emit('activate');
+      app.emit('activate');
+    });
+    await expect.poll(async () => (await readUpdaterDebugState(page))?.checkInvocationCount).toBe(1);
+    await expect.poll(async () => (await readUpdaterDebugState(page))?.checkInFlight).toBe(false);
+
+    await electronApp.evaluate(({ powerMonitor }) => {
+      powerMonitor.emit('resume');
+    });
+    await page.waitForTimeout(190);
+    expect((await readUpdaterDebugState(page))?.checkInvocationCount).toBe(1);
+
+    await page.waitForTimeout(900);
+    await electronApp.evaluate(({ powerMonitor }) => {
+      powerMonitor.emit('resume');
+    });
+    await expect.poll(async () => (await readUpdaterDebugState(page))?.checkInvocationCount).toBe(2);
+    await expect.poll(async () => {
+      const state = await page.evaluate(() => window.electronAPI.getUpdateState());
+      return state?.lastCheckSource;
+    }).toBe('wake');
+  } finally {
+    await cleanup();
+  }
+});
+
+test('automatic update checks wait for an active focus session to pause', async () => {
+  const rendererErrors = [];
+  const { electronApp, page, cleanup } = await launchApp({
+    onPage: (activePage) => captureRendererErrors(activePage, rendererErrors),
+    extraEnv: {
+      FOCANA_E2E_UPDATER_SCENARIO: 'available',
+      FOCANA_E2E_UPDATER_VERSION: '2.4.12',
+      FOCANA_UPDATE_STARTUP_DELAY_MS: '600000',
+      FOCANA_UPDATE_INTERVAL_MS: '600000',
+      FOCANA_UPDATE_MIN_INTERVAL_MS: '0',
+    },
+  });
+
+  try {
+    await startFreeflowSession(page, 'protect active focus from updates');
+    await electronApp.evaluate(({ app, powerMonitor }) => {
+      app.emit('activate');
+      powerMonitor.emit('resume');
+    });
+    await page.waitForTimeout(400);
+
+    const activeState = await readUpdaterDebugState(page);
+    expect(activeState?.checkInvocationCount).toBe(0);
+    expect(activeState?.deferredAutomaticSource).toBe('wake');
+    await expect(page.getByText('Update Ready')).toHaveCount(0);
+
+    await page.locator('.pill-timer-button').click();
+    await page.locator('button[title="Pause"]').click();
+    await expectPauseSessionPrompt(page, 'protect active focus from updates');
+    await expect.poll(async () => {
+      const state = await page.evaluate(() => window.electronAPI.getUpdateState());
+      return `${state?.status}:${state?.lastCheckSource}`;
+    }).toBe('downloaded:session-boundary');
+    await expect(page.getByRole('region', { name: 'Paused Session' })).toBeVisible();
+    expect(rendererErrors).toEqual([]);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('download-ready affordance waits for a natural stopping point and stays available', async () => {
+  const rendererErrors = [];
+  const { page, cleanup } = await launchApp({
+    onPage: (activePage) => captureRendererErrors(activePage, rendererErrors),
+    extraEnv: {
+      FOCANA_E2E_UPDATER_SCENARIO: 'available',
+      FOCANA_E2E_UPDATER_VERSION: '2.4.12',
+      FOCANA_UPDATE_STARTUP_DELAY_MS: '600000',
+      FOCANA_UPDATE_INTERVAL_MS: '600000',
+    },
+  });
+
+  try {
+    await startFreeflowSession(page, 'finish before restart');
+    await page.evaluate(() => window.electronAPI.checkForAppUpdates());
+    await expect.poll(async () => {
+      const state = await page.evaluate(() => window.electronAPI.getUpdateState());
+      return state?.status;
+    }).toBe('downloaded');
+
+    await exitCompactMode(page);
+    await expect(page.getByText('Update Ready')).toHaveCount(0);
+    await expect(page.locator(RUNNING_TASK_SELECTOR)).toContainText('finish before restart');
+
+    await page.getByRole('button', { name: 'Complete Task' }).click();
+    await page.getByRole('button', { name: 'Mark complete' }).click();
+    await expectWhatsNextPrompt(page);
+    await expect(page.getByText('Focana 2.4.12 is downloaded and ready.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Restart to Update' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Open Settings' }).click();
+    await expect(page.getByRole('tabpanel').getByRole('button', { name: 'Restart to Update' })).toBeVisible();
+    await page.getByRole('button', { name: 'Close' }).click();
+    await expectWhatsNextPrompt(page);
+    await expect(page.getByRole('button', { name: 'Restart to Update' })).toBeVisible();
+    await captureCompactStateScreenshot(page, 'update-ready-post-completion.png');
+    expect(rendererErrors).toEqual([]);
+  } finally {
+    await cleanup();
+  }
+});
+
 test('launch at login defaults on and the settings toggle persists', async () => {
   const { page, cleanup } = await launchApp({ background: false });
 
@@ -1236,8 +1427,7 @@ test("login launch floats first, then opens What's next after the system-entry d
 
     await expect.poll(async () => JSON.stringify(await readWindowVisibilityState(electronApp)), { timeout: 7000 })
       .toBe(JSON.stringify({ mainVisible: true, floatingVisible: false }));
-    await expect(page.getByRole('heading', { name: "What's next?" })).toBeVisible();
-    await expect(page.locator(REENTRY_TASK_INPUT_SELECTOR)).toBeVisible();
+    await expect(page.locator(TASK_INPUT_SELECTOR)).toHaveAttribute('placeholder', 'Where are we focusing first?');
     await expect(page.getByRole('button', { name: 'Freeflow' })).toHaveCount(0);
   } finally {
     await cleanup();
@@ -1457,8 +1647,7 @@ test("wake plus login with nothing resumable floats first, then opens What's nex
 
     await expect.poll(async () => JSON.stringify(await readWindowVisibilityState(electronApp)), { timeout: 7000 })
       .toBe(JSON.stringify({ mainVisible: true, floatingVisible: false }));
-    await expect(page.getByRole('heading', { name: "What's next?" })).toBeVisible();
-    await expect(page.locator(REENTRY_TASK_INPUT_SELECTOR)).toBeVisible();
+    await expectWhatsNextPrompt(page);
   } finally {
     await cleanup();
   }
@@ -1488,8 +1677,7 @@ test("wake plus resume with nothing resumable floats first, then opens What's ne
 
     await expect.poll(async () => JSON.stringify(await readWindowVisibilityState(electronApp)), { timeout: 7000 })
       .toBe(JSON.stringify({ mainVisible: true, floatingVisible: false }));
-    await expect(page.getByRole('heading', { name: "What's next?" })).toBeVisible();
-    await expect(page.locator(REENTRY_TASK_INPUT_SELECTOR)).toBeVisible();
+    await expectWhatsNextPrompt(page);
   } finally {
     await cleanup();
   }
@@ -1863,43 +2051,18 @@ test('quit confirmation minimize sends the app to floating', async () => {
   }
 });
 
-test('idle re-entry prompt stays stable in full window and hands off to floating prompt after minimize', async () => {
+test('idle re-entry uses the same composer and a small floating reminder', async () => {
   const { electronApp, page, cleanup } = await launchApp({ background: false });
-
   try {
     await installTimeOffsetControl(page);
-
-    await setTimeOffset(page, ONE_MINUTE_TIMED_WRAP_OFFSET_MS + (5 * 60 * 1000) + 2000);
-
-    const prompt = page.locator('.reentry-prompt--full').first();
-    await expect.poll(async () => await prompt.count(), { timeout: 7000 }).toBe(1);
-    await expect(prompt).toBeVisible();
-    await expect(page.getByRole('heading', { name: "What's next?" })).toBeVisible();
-    await expect(page.getByText('Start new task')).toBeVisible();
-    await expect(page.getByTestId('reentry-open-parking')).toBeVisible();
-    await expect(page.getByTestId('reentry-open-history')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeVisible();
-    await expect.poll(async () => {
-      const bounds = await readMainWindowBounds(electronApp);
-      return bounds?.height || 0;
-    }, { timeout: 7000 }).toBeGreaterThanOrEqual(520);
-
-    await page.waitForTimeout(6500);
-    await expect(prompt).not.toHaveClass(/reentry-prompt--attention/);
-    await expect(prompt).toBeVisible();
-
-    await setTimeOffset(page, (5 * 60 * 1000) + 35000);
-    await page.waitForTimeout(1500);
-    await expect(prompt).not.toHaveClass(/reentry-prompt--attention/);
-    await expect(prompt).toBeVisible();
-
-    await page.evaluate(async () => {
-      await window.electronAPI.enterFloatingMinimize();
-    });
-
+    await setTimeOffset(page, ONE_MINUTE_TIMED_WRAP_OFFSET_MS + 5 * 60 * 1000 + 2000);
+    await expectWhatsNextPrompt(page);
+    await expect.poll(async () => (await readMainWindowBounds(electronApp))?.height).toBeLessThan(400);
+    await page.evaluate(() => window.electronAPI.enterFloatingMinimize());
     const floatingWindow = await waitForFloatingWindow(electronApp);
     await expect.poll(async () => JSON.stringify(await readFloatingPromptState(floatingWindow)), { timeout: 7000 })
       .toBe(JSON.stringify({ mode: 'prompt', stage: 'task-entry' }));
+    await expect(floatingWindow.getByRole('button', { name: 'Open Focana' })).toBeVisible();
   } finally {
     await cleanup();
   }
@@ -1915,50 +2078,15 @@ test('manual startup shows the first-focus prompt copy', async () => {
   }
 });
 
-test('compact idle re-entry prompt grows for each stage and restores the pill size after snooze', async () => {
-  const { electronApp, page, cleanup } = await launchApp({ background: false });
-
+test('compact idle re-entry restores the normal composer', async () => {
+  const { page, cleanup } = await launchApp({ background: false });
   try {
     await installTimeOffsetControl(page);
-
     await page.getByRole('button', { name: 'Enter Compact Mode' }).click();
-    await expect.poll(() => readWindowMode(page), { timeout: 7000 }).toBe('pill');
-    await page.waitForTimeout(350);
-
-    const baseBounds = await readMainWindowBounds(electronApp);
-    expect(baseBounds).toBeTruthy();
-
-    await setTimeOffset(page, ONE_MINUTE_TIMED_WRAP_OFFSET_MS + (5 * 60 * 1000) + 2000);
-
-    const compactPrompt = page.locator('.reentry-prompt--compact').first();
-    await expect(compactPrompt).toBeVisible();
-    await expect(page.getByRole('heading', { name: "What's next?" })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeVisible();
-    const taskEntryBounds = await readMainWindowBounds(electronApp);
-    expect(taskEntryBounds?.height).toBeGreaterThanOrEqual(320);
-
-    await page.getByRole('button', { name: 'Snooze' }).click();
-    await expect(page.getByRole('heading', { name: 'Snooze reminder' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Until I reopen' })).toBeVisible();
-    const snoozeBounds = await readMainWindowBounds(electronApp);
-    expect(snoozeBounds?.height).toBeGreaterThanOrEqual(420);
-
-    await page.getByRole('button', { name: 'Back' }).click();
-    await expect(page.getByRole('heading', { name: "What's next?" })).toBeVisible();
-    await expect.poll(async () => {
-      const bounds = await readMainWindowBounds(electronApp);
-      return bounds?.height || 0;
-    }, { timeout: 7000 }).toBeLessThanOrEqual((taskEntryBounds?.height || 0) + 8);
-
-    await page.getByRole('button', { name: 'Snooze' }).click();
-    await page.getByRole('button', { name: '10 minutes' }).click();
-    await expect(compactPrompt).toHaveCount(0);
-
-    await expect.poll(async () => {
-      const bounds = await readMainWindowBounds(electronApp);
-      return Math.abs((bounds?.width || 0) - (baseBounds?.width || 0)) <= 2
-        && Math.abs((bounds?.height || 0) - (baseBounds?.height || 0)) <= 2;
-    }, { timeout: 7000 }).toBe(true);
+    await expect.poll(() => readWindowMode(page)).toBe('pill');
+    await setTimeOffset(page, ONE_MINUTE_TIMED_WRAP_OFFSET_MS + 5 * 60 * 1000 + 2000);
+    await expect.poll(() => readWindowMode(page)).toBe('full');
+    await expectWhatsNextPrompt(page);
   } finally {
     await cleanup();
   }
@@ -1971,127 +2099,94 @@ test('idle re-entry prompt can open To-Do and Parking Lot from the task-entry st
     await installTimeOffsetControl(page);
     await setTimeOffset(page, ONE_MINUTE_TIMED_WRAP_OFFSET_MS + (5 * 60 * 1000) + 2000);
 
-    await expect(page.getByRole('heading', { name: "What's next?" })).toBeVisible();
-    await page.getByTestId('reentry-open-history').click();
+    await expectWhatsNextPrompt(page);
+    await page.getByRole('button', { name: 'Open To-Do', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'To-Do' })).toBeVisible();
     await page.locator('.dialog-close-btn').first().click();
 
-    await expect(page.getByRole('heading', { name: "What's next?" })).toBeVisible();
-    await page.getByTestId('reentry-open-parking').click();
+    await expectWhatsNextPrompt(page);
+    await page.getByRole('button', { name: 'Open Parking Lot', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Parking Lot' })).toBeVisible();
     await page.getByRole('button', { name: 'Close Parking Lot' }).click();
 
-    await expect(page.getByRole('heading', { name: "What's next?" })).toBeVisible();
+    await expectWhatsNextPrompt(page);
   } finally {
     await cleanup();
   }
 });
 
-test("what's next dashboard opens saved work details and keeps session builder lightweight", async () => {
-  const historyTaskPlan = {
-    version: 1,
-    activeTaskId: 'task-history-active',
-    items: [
-      {
-        id: 'task-history-active',
-        title: 'Resume dashboard task',
-        completed: false,
-        completedAt: null,
-        subtasks: [
-          {
-            id: 'subtask-history-1',
-            title: 'Open source notes',
-            completed: false,
-            completedAt: null,
-          },
-        ],
-      },
-      {
-        id: 'task-history-next',
-        title: 'Send update note',
-        completed: false,
-        completedAt: null,
-        subtasks: [],
-      },
-    ],
-  };
-  const seedThought = {
-    id: 'parking-dashboard-1',
-    text: 'Parked dashboard task',
-    completed: false,
-    createdAt: new Date('2026-01-01T10:00:00.000Z').toISOString(),
-  };
-  const seedSession = {
-    id: 'history-dashboard-1',
-    task: 'Resume dashboard task',
-    durationMinutes: 22,
-    mode: 'freeflow',
-    completed: false,
-    kept: true,
-    recap: 'Found the rough outline.',
-    nextSteps: 'Open source notes',
-    taskPlan: historyTaskPlan,
-    createdAt: new Date('2026-01-02T10:00:00.000Z').toISOString(),
-  };
+test('the unified composer opens saved work and Parking Lot from navigation', async () => {
   const { page, cleanup } = await launchApp({
-    background: false,
     seedConfig: {
-      thoughts: [seedThought],
-      sessions: [seedSession],
+      thoughts: [{ id: 'parked-1', text: 'Parked dashboard task', completed: false }],
+      sessions: [{
+        id: 'saved-1', task: 'Resume dashboard task', durationMinutes: 22,
+        mode: 'freeflow', completed: false, kept: true, recap: 'Open source notes',
+        createdAt: '2026-01-02T10:00:00.000Z',
+      }],
     },
   });
-
   try {
-    await installTimeOffsetControl(page);
-    await setTimeOffset(page, ONE_MINUTE_TIMED_WRAP_OFFSET_MS + (5 * 60 * 1000) + 2000);
-
-    await expectWhatsNextPrompt(page);
-    await expect(page.getByRole('button', { name: /Parked dashboard task/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Resume dashboard task/ })).toBeVisible();
-
-    await page.getByRole('button', { name: /Parked dashboard task/ }).click();
-    await expect(page.getByLabel('Start new task')).toHaveValue('Parked dashboard task');
-
-    await page.getByRole('button', { name: /Resume dashboard task/ }).click();
-    await expect(page.getByText('Notes', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Open To-Do', exact: true }).click();
+    await expect(page.getByText('Resume dashboard task', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Preview Session Notes' }).click();
     await expect(page.getByText('Open source notes')).toBeVisible();
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.getByRole('button', { name: 'Close', exact: true }).last().click();
+    await page.getByRole('button', { name: 'Open Parking Lot', exact: true }).click();
+    await expect(page.getByText('Parked dashboard task', { exact: true })).toBeVisible();
+  } finally {
+    await cleanup();
+  }
+});
 
-    await page.getByRole('button', { name: 'Next', exact: true }).click();
-    await expect(page.getByTestId('session-builder-add-subtask')).toBeVisible();
-    await expect(page.getByText('Next-up tasks')).toBeVisible();
-
-    await page.getByTestId('session-builder-add-subtask').click();
-    await setTextControlValue(page, page.getByTestId('session-builder-subtask-input').last(), 'Gather invoice details');
-    await page.getByRole('button', { name: 'Freeflow' }).click();
-
-    await expect.poll(() => readWindowMode(page), { timeout: 7000 }).toBe('pill');
+test('queued follow-ups appear in To-Do and require delete confirmation', async () => {
+  const completedSession = {
+    id: 'completed-parent', task: 'Prepare the quarterly report', completed: true,
+    kept: true, durationMinutes: 10, createdAt: '2026-09-01T12:00:00.000Z',
+    taskPlan: {
+      version: 1, activeTaskId: 'parent',
+      items: [
+        { id: 'parent', title: 'Prepare the quarterly report', completed: true },
+        { id: 'q1', title: 'Send the full project update with supporting documents', completed: false },
+        { id: 'q2', title: 'Review tomorrow’s priorities', completed: false },
+      ],
+    },
+  };
+  const { electronApp, page, cleanup } = await launchApp({
+    seedConfig: { settings: { theme: 'dark', themeManual: true }, sessions: [completedSession] },
+  });
+  try {
+    await expect(page.locator(TASK_INPUT_SELECTOR)).toHaveAttribute('placeholder', 'Where are we focusing first?');
+    await expectLocatorFullyInViewport(page.locator('#draft-project'));
+    await captureCompactStateScreenshot(page, 'unified-first-dark.png');
+    await installTimeOffsetControl(page);
+    await setTimeOffset(page, ONE_MINUTE_TIMED_WRAP_OFFSET_MS + 5 * 60 * 1000 + 2000);
+    await expectWhatsNextPrompt(page);
+    await captureCompactStateScreenshot(page, 'unified-next-dark.png');
+    await sendTrayThemeSelect(electronApp, 'light');
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('light');
+    await captureCompactStateScreenshot(page, 'unified-next-light.png');
+    await page.getByRole('button', { name: 'Open To-Do', exact: true }).click();
+    const rows = page.getByTestId('todo-queued-task');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toContainText('Send the full project update');
+    await captureCompactStateScreenshot(page, 'unified-todo-queued.png');
+    const deleteButton = rows.first().getByRole('button', { name: /Delete Send the full project update/ });
+    await deleteButton.click();
+    await expect(page.getByRole('heading', { name: 'Delete task?' })).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(rows).toHaveCount(2);
+    await deleteButton.click();
+    await page.getByRole('button', { name: 'Delete task', exact: true }).click();
+    await expect(rows).toHaveCount(1);
     await expect.poll(async () => page.evaluate(async () => {
-      const [currentTask, sessions, thoughts] = await Promise.all([
-        window.electronAPI.storeGet('currentTask'),
-        window.electronAPI.storeGet('sessions'),
-        window.electronAPI.storeGet('thoughts'),
-      ]);
-      const plan = currentTask?.taskPlan || {};
-      const active = Array.isArray(plan.items) ? plan.items.find((item) => item.id === plan.activeTaskId) : null;
-      const original = (sessions || []).find((session) => session?.id === 'history-dashboard-1') || null;
-      const spawned = (sessions || []).filter((session) => session?.id !== 'history-dashboard-1' && session?.task === 'Resume dashboard task');
-      return JSON.stringify({
-        currentTask: currentTask?.text || '',
-        subtasks: (active?.subtasks || []).map((subtask) => subtask.title),
-        nextTasks: (plan.items || []).filter((item) => item.id !== plan.activeTaskId).map((item) => item.title),
-        originalDuration: original?.durationMinutes || 0,
-        spawnedCount: spawned.length,
-        thoughtKept: (thoughts || []).some((thought) => thought?.id === 'parking-dashboard-1' && thought?.text === 'Parked dashboard task'),
-      });
-    })).toBe(JSON.stringify({
-      currentTask: 'Parked dashboard task',
-      subtasks: ['Gather invoice details'],
-      nextTasks: [],
-      originalDuration: 22,
-      spawnedCount: 0,
-      thoughtKept: true,
-    }));
+      const sessions = await window.electronAPI.storeGet('sessions');
+      return sessions.find((item) => item.id === 'completed-parent')?.taskPlan.items.map((item) => item.id);
+    })).toEqual(['parent', 'q2']);
+    await rows.first().locator('.history-queued-task__start').click();
+    await expect(page.locator(TASK_INPUT_SELECTOR)).toHaveValue('Review tomorrow’s priorities');
+    await expect(page.getByRole('button', { name: 'Freeflow' })).toBeVisible();
   } finally {
     await cleanup();
   }
@@ -2145,79 +2240,28 @@ test('floating re-entry prompt requires explicit snooze selection for ten minute
   }
 });
 
-test('floating re-entry prompt mirrors the idle start flow for new tasks', async () => {
+test('floating new-task reminder opens the unified composer', async () => {
   const { electronApp, page, cleanup } = await launchApp({ background: false });
-
-  try {
-    await installTimeOffsetControl(page);
-
-    await page.getByRole('button', { name: 'Minimize to Floating' }).click();
-
-    const floatingWindow = await waitForFloatingWindow(electronApp);
-    await expect.poll(async () => JSON.stringify(await readFloatingPromptState(floatingWindow)), { timeout: 7000 })
-      .toBe(JSON.stringify({ mode: 'icon', stage: null }));
-
-    await setTimeOffset(page, ONE_MINUTE_TIMED_WRAP_OFFSET_MS + (5 * 60 * 1000) + 2000);
-    await expect.poll(async () => JSON.stringify(await readFloatingPromptState(floatingWindow)), { timeout: 7000 })
-      .toBe(JSON.stringify({ mode: 'prompt', stage: 'task-entry' }));
-    await expect(floatingWindow.getByRole('heading', { name: "What's next?" })).toBeVisible();
-    await expect(floatingWindow.locator('#prompt-open-parking-btn')).toBeVisible();
-    await expect(floatingWindow.locator('#prompt-open-history-btn')).toBeVisible();
-    await expect(floatingWindow.locator('#prompt-task-next-btn')).toBeVisible();
-    const taskEntryBounds = await readFloatingWindowBounds(electronApp);
-    expect(taskEntryBounds?.height).toBeGreaterThanOrEqual(372);
-
-    await floatingWindow.locator('#prompt-dismiss-btn').click();
-    await expect.poll(async () => JSON.stringify(await readFloatingPromptState(floatingWindow)), { timeout: 7000 })
-      .toBe(JSON.stringify({ mode: 'prompt', stage: 'snooze-options' }));
-    await expect(floatingWindow.locator('#prompt-snooze-reopen')).toBeVisible();
-    const snoozeBounds = await readFloatingWindowBounds(electronApp);
-    expect(snoozeBounds?.height).toBeGreaterThanOrEqual(378);
-    await floatingWindow.locator('#prompt-back-btn').click();
-    await expect.poll(async () => JSON.stringify(await readFloatingPromptState(floatingWindow)), { timeout: 7000 })
-      .toBe(JSON.stringify({ mode: 'prompt', stage: 'task-entry' }));
-
-    await floatingWindow.locator('#prompt-task-input').fill('floating-reentry-start');
-    await floatingWindow.locator('#prompt-task-next-btn').click();
-
-    await expect.poll(async () => JSON.stringify(await readFloatingPromptState(floatingWindow)), { timeout: 7000 })
-      .toBe(JSON.stringify({ mode: 'prompt', stage: 'start-chooser' }));
-    await expect(floatingWindow.locator('#prompt-start-timed-btn')).toBeVisible();
-    await expect(floatingWindow.locator('#prompt-freeflow-btn')).toBeVisible();
-    const chooserBounds = await readFloatingWindowBounds(electronApp);
-    expect(chooserBounds?.height).toBeGreaterThanOrEqual(340);
-
-    await floatingWindow.locator('#prompt-freeflow-btn').click();
-
-    await expect.poll(() => readWindowMode(page), { timeout: 7000 }).toBe('pill');
-    const timerState = await page.evaluate(() => window.electronAPI.storeGet('timerState'));
-    const currentTask = await page.evaluate(() => window.electronAPI.storeGet('currentTask'));
-    expect(timerState.mode).toBe('freeflow');
-    expect(timerState.isRunning).toBe(true);
-    expect(timerState.timerVisible).toBe(true);
-    expect(currentTask?.text?.trim()).toBe('floating-reentry-start');
-  } finally {
-    await cleanup();
-  }
-});
-
-test('floating idle re-entry prompt can open To-Do from the task-entry step', async () => {
-  const { electronApp, page, cleanup } = await launchApp({ background: false });
-
   try {
     await installTimeOffsetControl(page);
     await page.getByRole('button', { name: 'Minimize to Floating' }).click();
-
     const floatingWindow = await waitForFloatingWindow(electronApp);
-    await setTimeOffset(page, ONE_MINUTE_TIMED_WRAP_OFFSET_MS + (5 * 60 * 1000) + 2000);
+    await setTimeOffset(page, ONE_MINUTE_TIMED_WRAP_OFFSET_MS + 5 * 60 * 1000 + 2000);
     await expect.poll(async () => JSON.stringify(await readFloatingPromptState(floatingWindow)), { timeout: 7000 })
       .toBe(JSON.stringify({ mode: 'prompt', stage: 'task-entry' }));
-
-    await floatingWindow.locator('#prompt-open-history-btn').click();
-
+    const openComposer = floatingWindow.getByRole('button', { name: 'Open Focana' });
+    await expect(openComposer).toBeVisible();
+    await expect(floatingWindow.locator('textarea')).toHaveCount(0);
+    await captureCompactStateScreenshot(floatingWindow, 'unified-floating-reminder.png');
+    await openComposer.click();
     await expect.poll(async () => JSON.stringify(await readWindowVisibilityState(electronApp)), { timeout: 7000 })
       .toBe(JSON.stringify({ mainVisible: true, floatingVisible: false }));
-    await expect(page.getByRole('heading', { name: 'To-Do' })).toBeVisible();
+    await expectWhatsNextPrompt(page);
+    await setTaskComposerValue(page, 'floating-reentry-start');
+    await page.getByTestId('session-builder-quick-start').click();
+    await expect.poll(() => readWindowMode(page)).toBe('pill');
+    const timerState = await page.evaluate(() => window.electronAPI.storeGet('timerState'));
+    expect(timerState.isRunning).toBe(true);
   } finally {
     await cleanup();
   }
@@ -2369,25 +2413,26 @@ test("marking a paused active task complete shows its queued tasks in What's nex
     await expect(page.getByRole('region', { name: 'Session Wrap' })).toHaveCount(0);
     await expect.poll(() => readWindowMode(page), { timeout: 7000 }).toBe('full');
     await expectWhatsNextPrompt(page);
-    await expect(page.getByTestId('reentry-open-parking')).toBeVisible();
-    await expect(page.getByTestId('reentry-open-history')).toBeVisible();
-    const queuedTasks = page.getByTestId('reentry-up-next-task');
+    await page.getByRole('button', { name: 'Open To-Do', exact: true }).click();
+    const queuedTasks = page.getByTestId('todo-queued-task');
     await expect(queuedTasks).toHaveCount(2);
     await expect(queuedTasks.nth(0)).toContainText('Send the project update');
     await expect(queuedTasks.nth(1)).toContainText('Review tomorrow’s priorities');
     await expect(queuedTasks.nth(0)).toContainText('Up next');
 
-    await queuedTasks.nth(0).click();
+    await queuedTasks.nth(0).locator('.history-queued-task__start').click();
     await expect(page.locator(REENTRY_TASK_INPUT_SELECTOR)).toHaveValue('Send the project update');
-    await expect(page.getByTestId('session-builder-next-input')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Freeflow' })).toBeVisible();
   } finally {
     await cleanup();
   }
 });
 
 test("full-window completion shows one sourced Focus Fact before What's next", async () => {
+  const rendererErrors = [];
   const { electronApp, page, cleanup } = await launchApp({
-    background: false,
+    background: true,
+    onPage: (activePage) => captureRendererErrors(activePage, rendererErrors),
     extraEnv: {
       FOCANA_FOCUS_FACT_EMAIL_API_URL: 'http://127.0.0.1:9/focus-fact-email',
     },
@@ -2403,9 +2448,11 @@ test("full-window completion shows one sourced Focus Fact before What's next", a
     await expect(page.getByRole('region', { name: 'Session Wrap' })).toHaveCount(0);
     const focusFact = page.getByTestId('focus-fact-card');
     await expect(focusFact).toBeVisible();
+    await expect(focusFact.locator('.focus-fact-card__eyebrow')).toHaveCount(0);
     await expectLocatorFullyInViewport(focusFact);
     await expect(focusFact).not.toContainText('full-complete-direct');
     await expect(focusFact.getByRole('button', { name: /Read .* in your browser/ })).toBeVisible();
+    await captureCompactStateScreenshot(page, 'focus-fact-light.png');
     await focusFact.getByRole('button', { name: 'This Focus Fact was useful' }).click();
     const emailAction = page.getByTestId('focus-fact-email-action');
     await expect(emailAction).toBeVisible();
@@ -2415,7 +2462,7 @@ test("full-window completion shows one sourced Focus Fact before What's next", a
     await expect(focusFact.getByLabel('Email address')).toBeVisible();
     await focusFact.getByLabel('Email address').fill('reader@example.com');
     await emailAction.click();
-    await expect(focusFact.getByRole('alert')).toContainText('did not go through');
+    await expect(focusFact.getByRole('alert')).toHaveText('That email did not go through. You can try again.');
     await expect(emailAction).toBeEnabled();
     await expectLocatorFullyInViewport(emailAction);
 
@@ -2429,6 +2476,8 @@ test("full-window completion shows one sourced Focus Fact before What's next", a
     await sendTrayThemeSelect(electronApp, 'dark');
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark');
     await expect(focusFact).toBeVisible();
+    await expectLocatorFullyInViewport(focusFact);
+    await captureCompactStateScreenshot(page, 'focus-fact-dark.png');
 
     const focusFactsState = await page.evaluate(() => window.electronAPI.storeGet('focusFacts'));
     expect(focusFactsState.impressionDateKey).toMatch(/^\d{4}-\d{2}-\d{2}$/);
@@ -2439,6 +2488,7 @@ test("full-window completion shows one sourced Focus Fact before What's next", a
     const savedSessions = await page.evaluate(() => window.electronAPI.storeGet('sessions'));
     const completedSession = savedSessions.find((session) => session?.task === 'full-complete-direct');
     expect(completedSession?.completed).toBe(true);
+    expect(rendererErrors).toEqual([]);
   } finally {
     await cleanup();
   }
@@ -3809,6 +3859,48 @@ test('compact mode shows the active task by default during a running session', a
   }
 });
 
+test('session start keeps the compact surface hidden until pill geometry settles', async () => {
+  const rendererErrors = [];
+  const { electronApp, page, cleanup } = await launchApp({
+    background: true,
+    onPage: (activePage) => captureRendererErrors(activePage, rendererErrors),
+  });
+
+  try {
+    await installCompactEntryPaintObserver(page);
+    await setTaskComposerValue(page, 'atomic compact start');
+    await page.locator(TASK_INPUT_SELECTOR).press('Enter');
+    await page.getByRole('button', { name: 'Freeflow' }).click();
+    await expect.poll(() => readWindowMode(page)).toBe('pill');
+    await expect.poll(async () => page.locator('.pill-mode--transitioning').count()).toBe(0);
+
+    const samples = await page.evaluate(() => window.__focanaCompactEntryPaintSamples || []);
+    const exposedWrongGeometry = samples.filter((sample) => (
+      sample.mode === 'pill'
+      && sample.width >= 400
+      && sample.transitioning === false
+      && sample.opacity > 0
+    ));
+    expect(exposedWrongGeometry).toEqual([]);
+
+    const settledBounds = await readMainWindowBounds(electronApp);
+    expect(settledBounds.width).toBeLessThan(400);
+    expect(settledBounds.height).toBeGreaterThanOrEqual(72);
+    expect(settledBounds.height).toBeLessThanOrEqual(90);
+    await expect(page.locator(PILL_TASK_SELECTOR)).toContainText('atomic compact start');
+
+    const timerBefore = parseTimerTextToSeconds((await page.locator('.pill-timer').textContent()) || '');
+    await page.waitForTimeout(1100);
+    const timerAfter = parseTimerTextToSeconds((await page.locator('.pill-timer').textContent()) || '');
+    expect(timerBefore).not.toBeNull();
+    expect(timerAfter).toBeGreaterThan(timerBefore);
+    await captureCompactStateScreenshot(page, 'atomic-session-start-compact.png');
+    expect(rendererErrors).toEqual([]);
+  } finally {
+    await cleanup();
+  }
+});
+
 test('compact mode shows short tasks that stay within the default pill metrics', async () => {
   const { electronApp, page, cleanup } = await launchApp({ background: false });
 
@@ -4304,8 +4396,28 @@ test('fullscreen hero keeps timed session context after exiting compact mode', a
   }
 });
 
-test('session builder captures subtasks and hands off to the next top-level task', async () => {
-  const { page, cleanup } = await launchApp({ background: false });
+test("session builder completion opens What's next with queued tasks first", async () => {
+  const rendererErrors = [];
+  const { page, cleanup } = await launchApp({
+    background: true,
+    onPage: (activePage) => captureRendererErrors(activePage, rendererErrors),
+    seedConfig: {
+      settings: {
+        theme: 'dark',
+        themeManual: true,
+      },
+      sessions: [{
+        id: 'saved-before-queue',
+        task: 'Saved To-Do item',
+        durationMinutes: 12,
+        mode: 'freeflow',
+        completed: false,
+        kept: true,
+        notes: '',
+        createdAt: '2026-09-01T12:00:00.000Z',
+      }],
+    },
+  });
 
   try {
     await setTaskComposerValue(page, 'Prepare launch email');
@@ -4333,9 +4445,11 @@ test('session builder captures subtasks and hands off to the next top-level task
     await setTextControlValue(page, page.getByTestId('session-builder-subtask-input').nth(1), 'Polish hero copy');
     await page.getByTestId('session-builder-add-next').click();
     await setTextControlValue(page, page.getByTestId('session-builder-next-input').nth(0), 'Update Product Hunt checklist');
+    await page.getByTestId('session-builder-add-next').click();
+    await setTextControlValue(page, page.getByTestId('session-builder-next-input').nth(1), 'Schedule launch follow-up');
 
     await expect(page.getByTestId('session-builder-subtask-input')).toHaveCount(2);
-    await expect(page.getByTestId('session-builder-next-input')).toHaveCount(1);
+    await expect(page.getByTestId('session-builder-next-input')).toHaveCount(2);
 
     await page.getByTestId('draft-task-next').click();
     await expect(page.locator('.start-chooser')).toBeVisible();
@@ -4375,6 +4489,7 @@ test('session builder captures subtasks and hands off to the next top-level task
     await expect(page.getByTestId('running-plan-subtask-input').nth(0)).toHaveValue('Draft subject line');
     await expect(page.getByTestId('running-plan-subtask-input').nth(1)).toHaveValue('Polish hero copy');
     await expect(page.getByTestId('running-plan-next-input').nth(0)).toHaveValue('Update Product Hunt checklist');
+    await expect(page.getByTestId('running-plan-next-input').nth(1)).toHaveValue('Schedule launch follow-up');
 
     await page.getByTestId('running-plan-subtask-checkbox').nth(0).check();
     await expect(page.getByTestId('task-plan-complete-prompt')).toHaveCount(0);
@@ -4383,10 +4498,17 @@ test('session builder captures subtasks and hands off to the next top-level task
     await expect(page.getByTestId('task-plan-complete-prompt')).toContainText('Mark Prepare launch email complete?');
 
     await page.getByTestId('task-plan-complete-prompt').getByRole('button', { name: 'Mark complete' }).click();
-    await continuePastFocusFactIfPresent(page);
-    await expect(page.getByTestId('task-plan-transition')).toBeVisible();
-    await expect(page.getByTestId('task-plan-transition')).toContainText('Prepare launch email is done.');
-    await expect(page.getByTestId('task-plan-transition')).toContainText('Next up: Update Product Hunt checklist');
+    await expectWhatsNextPrompt(page);
+    await expect(page.getByTestId('task-plan-transition')).toHaveCount(0);
+    await expect(page.locator(REENTRY_TASK_INPUT_SELECTOR)).toHaveValue('');
+    await page.getByRole('button', { name: 'Open To-Do', exact: true }).click();
+    const queuedTasks = page.getByTestId('todo-queued-task');
+    await expect(queuedTasks).toHaveCount(2);
+    await expect(queuedTasks.nth(0)).toContainText('Update Product Hunt checklist');
+    await expect(queuedTasks.nth(1)).toContainText('Schedule launch follow-up');
+    await expect(queuedTasks.nth(0)).toContainText('Up next');
+    await expect(page.getByText('Saved To-Do item', { exact: true })).toBeVisible();
+    await captureCompactStateScreenshot(page, 'todo-queued-before-saved.png');
 
     await expect.poll(async () => page.evaluate(async () => {
       const [currentTask, timerState, sessions] = await Promise.all([
@@ -4395,31 +4517,34 @@ test('session builder captures subtasks and hands off to the next top-level task
         window.electronAPI.storeGet('sessions'),
       ]);
       const completedSession = (sessions || []).find((session) => session?.task === 'Prepare launch email');
-      const plan = currentTask?.taskPlan || {};
-      const active = Array.isArray(plan.items) ? plan.items.find((item) => item.id === plan.activeTaskId) : null;
       return JSON.stringify({
         currentTask: currentTask?.text || '',
-        activeTitle: active?.title || '',
         isRunning: Boolean(timerState?.isRunning),
         completed: Boolean(completedSession?.completed),
         completedPlanTask: Boolean(completedSession?.taskPlan?.items?.[0]?.completed),
       });
     })).toBe(JSON.stringify({
-      currentTask: 'Update Product Hunt checklist',
-      activeTitle: 'Update Product Hunt checklist',
+      currentTask: '',
       isRunning: false,
       completed: true,
       completedPlanTask: true,
     }));
 
-    await page.getByTestId('task-plan-continue-next').click();
-    await expect(page.locator(TASK_INPUT_SELECTOR)).toHaveValue('Update Product Hunt checklist');
-    await expect(page.locator('.start-chooser')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Freeflow' })).toBeVisible();
+    await queuedTasks.nth(0).locator('.history-queued-task__start').click();
+    await expect(page.locator(REENTRY_TASK_INPUT_SELECTOR)).toHaveValue('Update Product Hunt checklist');
+    await page.getByRole('button', { name: 'Freeflow' }).click();
     await expect.poll(async () => {
-      const timerState = await page.evaluate(() => window.electronAPI.storeGet('timerState'));
-      return Boolean(timerState?.isRunning);
-    }).toBe(false);
+      const currentTask = await page.evaluate(() => window.electronAPI.storeGet('currentTask'));
+      const planItems = Array.isArray(currentTask?.taskPlan?.items) ? currentTask.taskPlan.items : [];
+      return JSON.stringify({
+        task: currentTask?.text || '',
+        queue: planItems.map((item) => item.title),
+      });
+    }).toBe(JSON.stringify({
+      task: 'Update Product Hunt checklist',
+      queue: ['Update Product Hunt checklist', 'Schedule launch follow-up'],
+    }));
+    expect(rendererErrors).toEqual([]);
   } finally {
     await cleanup();
   }
@@ -4512,7 +4637,7 @@ test('completing a focused subtask keeps its parent and sibling steps open', asy
   }
 });
 
-test('session builder completes a next-up-only plan from the normal complete button', async () => {
+test("normal completion routes a next-up-only plan to What's next", async () => {
   const { page, cleanup } = await launchApp({ background: false });
 
   try {
@@ -4528,11 +4653,13 @@ test('session builder completes a next-up-only plan from the normal complete but
     await page.getByRole('button', { name: 'Complete Task' }).click();
     await page.getByRole('button', { name: 'Mark complete' }).click();
 
-    await continuePastFocusFactIfPresent(page);
-
-    await expect(page.getByTestId('task-plan-transition')).toBeVisible();
-    await expect(page.getByTestId('task-plan-transition')).toContainText('Primary without subtasks is done.');
-    await expect(page.getByTestId('task-plan-transition')).toContainText('Next up: Follow-up task');
+    await expectWhatsNextPrompt(page);
+    await expect(page.getByTestId('task-plan-transition')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Open To-Do', exact: true }).click();
+    const queuedTasks = page.getByTestId('todo-queued-task');
+    await expect(queuedTasks).toHaveCount(1);
+    await expect(queuedTasks.first()).toContainText('Follow-up task');
+    await expect(page.locator(REENTRY_TASK_INPUT_SELECTOR)).toHaveValue('');
 
     await expect.poll(async () => page.evaluate(async () => {
       const [currentTask, timerState, sessions] = await Promise.all([
@@ -4541,22 +4668,21 @@ test('session builder completes a next-up-only plan from the normal complete but
         window.electronAPI.storeGet('sessions'),
       ]);
       const completedSession = (sessions || []).find((session) => session?.task === 'Primary without subtasks');
-      const plan = currentTask?.taskPlan || {};
-      const active = Array.isArray(plan.items) ? plan.items.find((item) => item.id === plan.activeTaskId) : null;
       return JSON.stringify({
         currentTask: currentTask?.text || '',
-        activeTitle: active?.title || '',
         isRunning: Boolean(timerState?.isRunning),
         completed: Boolean(completedSession?.completed),
         completedPlanTask: Boolean(completedSession?.taskPlan?.items?.[0]?.completed),
       });
     })).toBe(JSON.stringify({
-      currentTask: 'Follow-up task',
-      activeTitle: 'Follow-up task',
+      currentTask: '',
       isRunning: false,
       completed: true,
       completedPlanTask: true,
     }));
+
+    await queuedTasks.first().locator('.history-queued-task__start').click();
+    await expect(page.locator(REENTRY_TASK_INPUT_SELECTOR)).toHaveValue('Follow-up task');
   } finally {
     await cleanup();
   }
@@ -5651,7 +5777,7 @@ test('automatic update check failures stay quiet until the user manually checks'
 
   try {
     await page.getByRole('button', { name: 'Open Settings' }).click();
-    await expect(page.getByText('Automatic update checks run on app launch.')).toBeVisible();
+    await expect(page.getByText('Updates are checked quietly at launch and while Focana stays open.')).toBeVisible();
     await expect(page.getByText('Could not check for updates.')).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Check for Updates' }).click();
@@ -6309,7 +6435,7 @@ test('post-session flow does not auto-open the parking lot, and start-a-new-task
     await expect.poll(() => readWindowMode(page), { timeout: 7000 }).toBe('full');
     await expectWhatsNextPrompt(page);
 
-    await page.getByTestId('reentry-open-parking').click();
+    await page.getByRole('button', { name: 'Open Parking Lot', exact: true }).click();
     await expect(page.locator('p.line-clamp-2.break-words').filter({ hasText: 'turn this into the next task' })).toBeVisible();
 
     const storedThoughts = await page.evaluate(() => window.electronAPI.storeGet('thoughts'));

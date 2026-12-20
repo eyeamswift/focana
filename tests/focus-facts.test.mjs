@@ -64,3 +64,9 @@ test('Focus Fact article URLs are external, mapped, and campaign tagged', () => 
   assert.equal(url.searchParams.get('utm_medium'), 'focus_fact');
   assert.equal(url.searchParams.get('utm_content'), FOCUS_FACTS[0].id);
 });
+
+test('Focus Fact copy does not use em dashes', () => {
+  for (const fact of FOCUS_FACTS) {
+    assert.equal(fact.text.includes('—'), false);
+  }
+});

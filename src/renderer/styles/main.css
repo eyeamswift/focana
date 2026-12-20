@@ -1715,8 +1715,7 @@ html[data-window-mode='pill'] #root {
   box-shadow: 0 20px 44px rgba(46, 31, 24, 0.16);
 }
 
-.task-plan-complete-prompt h2,
-.task-plan-transition h2 {
+.task-plan-complete-prompt h2 {
   margin: 0;
   color: var(--text-primary);
   font-size: 1.18rem;
@@ -1724,8 +1723,7 @@ html[data-window-mode='pill'] #root {
   line-height: 1.12;
 }
 
-.task-plan-complete-prompt p,
-.task-plan-transition p {
+.task-plan-complete-prompt p {
   margin: 0.45rem 0 0;
   color: var(--text-secondary);
   font-size: 0.86rem;
@@ -1914,42 +1912,6 @@ html[data-window-mode='pill'] #root {
   color: var(--text-on-brand);
   font-size: 0.8rem;
   white-space: nowrap;
-}
-
-.task-plan-transition {
-  width: min(30rem, 100%);
-  margin-inline: auto;
-  padding: 1.25rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  border: 1px solid color-mix(in srgb, var(--border-strong) 86%, transparent);
-  border-radius: 1.1rem;
-  background:
-    radial-gradient(120% 120% at 50% 0%, color-mix(in srgb, var(--brand-primary) 14%, transparent) 0%, transparent 52%),
-    linear-gradient(180deg, color-mix(in srgb, var(--bg-card) 96%, transparent) 0%, color-mix(in srgb, var(--bg-surface) 92%, transparent) 100%);
-  box-shadow: 0 20px 44px rgba(46, 31, 24, 0.14);
-}
-
-.task-plan-transition__eyebrow {
-  color: var(--brand-action);
-  font-size: 0.72rem;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
-.task-plan-transition__actions {
-  display: flex;
-  flex-direction: column;
-  gap: 0.52rem;
-}
-
-.task-plan-transition__actions .btn {
-  width: 100%;
-  justify-content: space-between;
-  min-height: 2.45rem;
-  border-radius: 0.74rem;
 }
 
 .compact-reentry-shell {
@@ -2167,289 +2129,65 @@ html[data-window-mode='pill'] #root {
   line-height: 1.42;
 }
 
-.reentry-prompt__source-row {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.65rem;
-}
-
-.reentry-prompt--dashboard .reentry-prompt__body {
-  padding: 0.82rem 1.1rem 1rem;
-  overflow: hidden;
-}
-
-.reentry-prompt__step--dashboard {
-  gap: 0.55rem;
-  min-height: 0;
-  max-height: 100%;
-  overflow: hidden;
-}
-
-.reentry-prompt__dashboard-head {
+.history-queued-task {
+  min-width: 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
+  gap: 0.25rem;
+  padding: 0.35rem;
+  border-radius: 0.5rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border-default);
 }
 
-.reentry-prompt__dashboard-head .reentry-prompt__title {
+.history-queued-task__start {
   flex: 1;
   min-width: 0;
-  text-align: left;
-  font-size: 1.35rem;
-}
-
-.reentry-prompt__dashboard-snooze {
-  min-width: 5.4rem;
-  height: 2.25rem;
-  font-size: 0.88rem;
-}
-
-.reentry-prompt__source-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 0.56rem;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.reentry-prompt__source-panel {
-  min-width: 0;
-  min-height: 9.65rem;
-  max-height: 9.65rem;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border-radius: 1rem;
-  border: 1px solid color-mix(in srgb, var(--border-strong) 78%, transparent);
-  background: color-mix(in srgb, var(--bg-card) 80%, transparent);
-}
-
-.reentry-prompt__source-panel-header {
-  min-height: 2.25rem;
-  padding: 0.42rem 0.72rem 0.38rem;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.55rem;
-  border-bottom: 1px solid color-mix(in srgb, var(--border-strong) 58%, transparent);
-}
-
-.reentry-prompt__source-panel-title {
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  color: var(--text-primary);
-  font-size: 0.94rem;
-  font-weight: 850;
-  line-height: 1.15;
-}
-
-.reentry-prompt__source-count {
-  min-width: 1.35rem;
-  height: 1.35rem;
-  padding: 0 0.42rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--brand-primary) 18%, transparent);
-  color: var(--brand-action);
-  font-size: 0.72rem;
-  font-weight: 900;
-}
-
-.reentry-prompt__source-view-all {
-  flex-shrink: 0;
-  border: none;
+  gap: 0.5rem;
   background: transparent;
-  color: var(--brand-primary);
-  font: inherit;
-  font-size: 0.73rem;
-  font-weight: 850;
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.reentry-prompt__source-view-all:hover,
-.reentry-prompt__source-view-all:focus-visible {
-  text-decoration: underline;
-  outline: none;
-}
-
-.reentry-prompt__source-list {
-  flex: 1;
-  min-height: 0;
-  padding: 0.42rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.34rem;
-  overflow-y: auto;
-}
-
-.reentry-prompt__source-item {
-  width: 100%;
-  min-height: 2.08rem;
-  padding: 0.3rem 0.46rem 0.28rem 0.56rem;
-  display: flex;
-  align-items: center;
-  gap: 0.52rem;
-  border-radius: 0.72rem;
-  border: 1px solid color-mix(in srgb, var(--border-strong) 62%, transparent);
-  background: color-mix(in srgb, var(--bg-surface) 74%, transparent);
+  border: 0;
+  border-radius: 0.35rem;
   color: var(--text-primary);
+  padding: 0.35rem;
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.18s ease, background 0.18s ease, transform 0.18s ease;
 }
 
-.reentry-prompt__source-item:hover,
-.reentry-prompt__source-item:focus-visible {
-  transform: translateY(-1px);
-  border-color: color-mix(in srgb, var(--brand-primary) 46%, var(--border-strong));
-  outline: none;
+.history-queued-task__start > svg {
+  color: var(--brand-primary);
+  flex-shrink: 0;
 }
 
-.reentry-prompt__source-item.is-selected {
-  border-color: color-mix(in srgb, var(--brand-primary) 72%, transparent);
-  background: color-mix(in srgb, var(--brand-primary) 11%, var(--bg-surface));
-}
-
-.reentry-prompt__source-item-body {
+.history-queued-task__body {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.14rem;
+  gap: 0.2rem;
 }
 
-.reentry-prompt__source-item-title,
-.reentry-prompt__source-item-meta,
-.reentry-prompt__source-item-note {
-  display: block;
+.history-queued-task__title,
+.history-queued-task__detail {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.reentry-prompt__source-item-title {
-  color: var(--text-primary);
-  font-size: 0.78rem;
-  font-weight: 820;
-  line-height: 1.24;
+.history-queued-task__title {
+  font-size: 0.875rem;
+  font-weight: 650;
 }
 
-.reentry-prompt__source-item-meta,
-.reentry-prompt__source-item-note {
+.history-queued-task__detail {
+  font-size: 0.75rem;
   color: var(--text-secondary);
-  font-size: 0.68rem;
-  line-height: 1.25;
 }
 
-.reentry-prompt__source-item-note {
-  color: var(--brand-action);
-}
-
-.reentry-prompt__source-item-arrow {
-  width: 1.28rem;
-  height: 1.28rem;
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--brand-primary) 16%, transparent);
-  color: var(--brand-action);
-  font-size: 1.3rem;
-  line-height: 1;
-}
-
-.reentry-prompt__source-empty {
-  min-height: 7.4rem;
-  padding: 0.9rem;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.62rem;
-  color: var(--text-secondary);
-  text-align: center;
-  font-size: 0.8rem;
-  line-height: 1.35;
-}
-
-.reentry-prompt__source-empty p {
-  margin: 0;
-}
-
-.reentry-prompt__source-empty-mark {
-  width: 2.25rem;
-  height: 2.25rem;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--brand-primary) 32%, transparent);
-  background: color-mix(in srgb, var(--brand-primary) 9%, transparent);
-}
-
-.reentry-prompt__new-task-row {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr) 5.4rem;
-  gap: 0.65rem;
-  align-items: center;
-}
-
-.reentry-prompt__new-task-label {
-  color: var(--text-primary);
-  font-size: 0.82rem;
-  font-weight: 850;
-  white-space: nowrap;
-}
-
-.reentry-prompt__new-task-input {
-  width: 100%;
-  height: 2.65rem;
-  min-width: 0;
-  padding: 0 0.9rem;
-  border-radius: 0.9rem;
-  border: 1px solid color-mix(in srgb, var(--brand-primary) 32%, var(--border-strong));
-  background: color-mix(in srgb, var(--bg-card) 94%, transparent);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 0.95rem;
-  outline: none;
-}
-
-.reentry-prompt__new-task-input:focus {
-  border-color: color-mix(in srgb, var(--brand-primary) 72%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-primary) 18%, transparent);
-}
-
-.reentry-prompt__new-task-next {
-  min-height: 2.65rem;
-  padding-inline: 0.6rem;
-}
-
-.reentry-prompt__project-field {
-  margin-top: 0.1rem;
-}
-
-.reentry-prompt--dashboard .reentry-prompt__project-field {
-  grid-template-columns: max-content minmax(0, 1fr);
-}
-
-.reentry-prompt--compact .reentry-prompt__project-field {
-  grid-template-columns: 1fr;
-  align-items: stretch;
-  gap: 0.34rem;
-}
-
-.reentry-prompt--compact .project-field__control {
-  flex-wrap: wrap;
-}
-
-.reentry-prompt--compact .project-field__create-btn {
-  flex: 0 0 auto;
+.history-queued-task > button:last-child {
+  flex-shrink: 0;
+  color: var(--error);
 }
 
 .reentry-prompt__actions--column {
@@ -2478,12 +2216,6 @@ html[data-window-mode='pill'] #root {
 .reentry-prompt__btn:disabled {
   cursor: not-allowed;
   opacity: 0.52;
-}
-
-.reentry-prompt__btn--shortcut {
-  min-height: 2.75rem;
-  font-size: 0.92rem;
-  box-shadow: none;
 }
 
 .reentry-prompt__btn--primary {
@@ -4377,14 +4109,6 @@ html[data-window-mode='pill'] #root {
   -webkit-app-region: no-drag;
 }
 
-.focus-fact-card__eyebrow {
-  color: var(--brand-action);
-  font-size: 0.72rem;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
 .focus-fact-card__title {
   font-size: 1.75rem;
   line-height: 1.05;
@@ -4448,6 +4172,17 @@ html[data-window-mode='pill'] #root {
   color: var(--brand-action);
   border-color: color-mix(in srgb, var(--brand-action) 64%, var(--border-strong));
   background: color-mix(in srgb, var(--brand-primary) 12%, var(--bg-surface));
+}
+
+:root[data-theme='dark'] .focus-fact-card__source:hover,
+:root[data-theme='dark'] .focus-fact-card__reaction-button:hover,
+:root[data-theme='dark'] .focus-fact-card__reaction-button[aria-pressed='true'] {
+  color: var(--brand-primary);
+}
+
+:root[data-theme='dark'] .focus-fact-card__reaction-button:hover,
+:root[data-theme='dark'] .focus-fact-card__reaction-button[aria-pressed='true'] {
+  border-color: color-mix(in srgb, var(--brand-primary) 72%, var(--border-strong));
 }
 
 .focus-fact-card__email {

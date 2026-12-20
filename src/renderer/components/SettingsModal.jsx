@@ -165,7 +165,7 @@ function getUpdateStatusSummary(updateState) {
     default:
       return updateState.lastCheckSucceeded
         ? 'You are up to date.'
-        : 'Automatic update checks run on app launch.';
+        : 'Updates are checked quietly at launch and while Focana stays open.';
   }
 }
 
