@@ -2010,11 +2010,19 @@ export default function FocanaLanding() {
         .hero-split {
           max-width: none !important;
         }
+        .hero-copy {
+          flex: 1.4 1 0;
+          min-width: 0;
+          align-self: stretch;
+          display: flex;
+          flex-direction: column;
+          justify-content: center;
+        }
         .hero-headline-stack {
           font-family: 'Outfit', sans-serif;
-          font-size: clamp(38px, 3.65vw, 64px);
+          font-size: clamp(38px, 4.4vw, 72px);
           font-weight: 850;
-          line-height: 1.04;
+          line-height: 1.1;
           letter-spacing: 0;
           color: ${COLORS.warmBrown};
           margin: 0 0 32px;
@@ -2022,9 +2030,6 @@ export default function FocanaLanding() {
         }
         .hero-headline-stack span {
           display: block;
-        }
-        .hero-headline-stanza-start {
-          margin-top: 0.42em;
         }
         .hero-headline-highlight {
           color: ${COLORS.logoRust};
@@ -2035,14 +2040,21 @@ export default function FocanaLanding() {
         .hero-headline-accent {
           color: ${COLORS.logoRust};
         }
+        .hero-actions {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 12px;
+          width: 100%;
+        }
         .hero-proof-line {
           font-size: 15px;
           color: ${COLORS.coffeeBrown};
           margin: 0;
-          text-align: center;
+          text-align: left;
         }
         .hero-video-frame {
-          flex: 1.06 1 0;
+          flex: 1 1 0;
           min-width: 300px;
           aspect-ratio: 4 / 3;
           display: flex;
@@ -2631,6 +2643,39 @@ export default function FocanaLanding() {
           background: ${COLORS.softCream};
           color: ${COLORS.deepAmber} !important;
         }
+        @media (max-width: 960px) {
+          .hero-split {
+            flex-direction: column !important;
+            gap: 34px !important;
+          }
+          .hero-copy {
+            flex: none;
+            align-self: center;
+            width: 100%;
+            max-width: 760px;
+          }
+          .hero-headline-stack {
+            font-size: clamp(32px, 5.35vw, 48px);
+            text-align: center;
+            margin-bottom: 26px;
+          }
+          .hero-headline-highlight {
+            margin-left: auto;
+            margin-right: auto;
+          }
+          .hero-actions {
+            align-items: center;
+          }
+          .hero-proof-line {
+            text-align: center;
+          }
+          .hero-video-frame {
+            width: 100%;
+            max-width: 620px;
+            min-width: 0;
+            flex: none;
+          }
+        }
         @media (max-width: 768px) {
           .nav-links { display: none !important; }
           .hamburger-btn { display: flex !important; }
@@ -2647,27 +2692,8 @@ export default function FocanaLanding() {
             padding-top: 100px !important;
             padding-bottom: 76px !important;
           }
-          .hero-split {
-            flex-direction: column !important;
-            gap: 34px !important;
-          }
           .hero-headline-stack {
-            font-size: clamp(23px, 6.45vw, 30px) !important;
-            text-align: center !important;
-            margin-bottom: 26px !important;
-          }
-          .hero-headline-stanza-start {
-            margin-top: 0.48em !important;
-          }
-          .hero-headline-highlight {
-            margin-left: auto !important;
-            margin-right: auto !important;
-          }
-          .hero-video-frame {
-            width: 100% !important;
-            max-width: 620px !important;
-            min-width: 0 !important;
-            flex: none !important;
+            font-size: clamp(23px, 6.45vw, 38px);
           }
           .hero-cta-row {
             gap: 10px !important;
@@ -3125,27 +3151,14 @@ export default function FocanaLanding() {
             margin: "0 auto",
             animation: "fadeUp 0.6s ease 0.2s both",
           }}>
-            <div style={{
-              flex: "1.2 1 0",
-              minWidth: "280px",
-              alignSelf: "stretch",
-              display: "flex",
-              flexDirection: "column",
-              justifyContent: "center",
-            }}>
+            <div className="hero-copy">
               <h1 className="hero-headline-stack" aria-label="The always-on-top accountability partner, built to keep you on task.">
                 <span className="hero-headline-highlight">The always-on-top</span>{" "}
                 <span>accountability partner,</span>{" "}
-                <span className="hero-headline-stanza-start hero-headline-accent">built to keep you on task.</span>
+                <span className="hero-headline-accent">built to keep you on task.</span>
               </h1>
 
-              <div style={{
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                gap: "12px",
-                width: "100%",
-              }}>
+              <div className="hero-actions">
                 <div className="hero-cta-row">
                   <a href="#feature-get-started" className="hero-secondary-btn">
                     See How it Works
